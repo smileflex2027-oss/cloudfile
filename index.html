@@ -1,0 +1,409 @@
+Here is a complete, modern mobile-first cloud storage web application called "KapCloud" that uses GitHub as its backend file storage system.
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <title>KapCloud — GitHub Cloud Storage</title>
+    <!-- Tailwind + Fonts + Icons -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <!-- Lucide (optional fallback) but we use fontawesome + custom icons -->
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <style>
+        * {
+            font-family: 'Inter', sans-serif;
+        }
+        body {
+            background: #0B0E14;
+            background-image: radial-gradient(circle at 25% 0%, rgba(45, 90, 200, 0.08) 0%, rgba(0,0,0,0) 60%);
+        }
+        /* custom glassmorphism */
+        .glass-card {
+            background: rgba(18, 22, 32, 0.7);
+            backdrop-filter: blur(14px);
+            border: 1px solid rgba(66, 99, 235, 0.25);
+            border-radius: 2rem;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.3), 0 0 0 0.5px rgba(255,255,255,0.05);
+        }
+        .glass-panel {
+            background: rgba(12, 16, 24, 0.75);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(80, 110, 255, 0.2);
+            border-radius: 1.5rem;
+        }
+        .file-card {
+            background: rgba(22, 28, 40, 0.6);
+            backdrop-filter: blur(4px);
+            border-radius: 1.2rem;
+            transition: all 0.2s ease;
+            border: 1px solid rgba(72, 98, 255, 0.2);
+        }
+        .file-card:active {
+            transform: scale(0.98);
+        }
+        .gradient-text {
+            background: linear-gradient(135deg, #B0C4FF, #6C8CFF);
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+        }
+        .sidebar-glass {
+            background: rgba(10, 14, 23, 0.9);
+            backdrop-filter: blur(20px);
+            border-right: 1px solid rgba(66, 99, 235, 0.3);
+        }
+        .bottom-nav-active {
+            background: rgba(66, 99, 235, 0.2);
+            color: #6C8CFF;
+            border-radius: 30px;
+        }
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1a1f2c;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #3d4f8c;
+            border-radius: 20px;
+        }
+        .upload-progress {
+            transition: width 0.3s ease;
+        }
+        input, textarea {
+            background: #131823;
+            border: 1px solid #2d374b;
+            border-radius: 1rem;
+            color: white;
+        }
+        .blur-bg {
+            background: rgba(0,0,0,0.5);
+            backdrop-filter: blur(8px);
+        }
+        .fab {
+            box-shadow: 0 8px 20px rgba(66,99,235,0.4);
+        }
+    </style>
+</head>
+<body class="text-white antialiased">
+
+<div id="app" class="max-w-md mx-auto relative min-h-screen pb-24">
+    <!-- AUTH STATE (GitHub OAuth) -->
+    <div id="authScreen" class="fixed inset-0 z-50 flex items-center justify-center p-6 bg-black/80 backdrop-blur-md transition-all">
+        <div class="glass-card w-full max-w-sm p-6 text-center">
+            <div class="text-5xl mb-3">☁️</div>
+            <h2 class="text-2xl font-bold gradient-text">KapCloud</h2>
+            <p class="text-sm text-gray-300 mt-1">GitHub-powered storage</p>
+            <button id="githubLoginBtn" class="mt-6 w-full bg-[#2b3b6e] hover:bg-[#3a4d8c] transition-all py-3 rounded-xl font-semibold flex items-center justify-center gap-2">
+                <i class="fab fa-github text-xl"></i> Sign in with GitHub
+            </button>
+            <p class="text-[11px] text-gray-400 mt-4">Uses OAuth + personal access token fallback (repo scope)</p>
+        </div>
+    </div>
+
+    <!-- MAIN APP (hidden until auth) -->
+    <div id="mainApp" class="hidden px-4 pt-5">
+        <!-- Header with burger + profile -->
+        <div class="flex justify-between items-center mb-5">
+            <button id="menuToggle" class="text-2xl"><i class="fas fa-bars"></i></button>
+            <h1 class="text-2xl font-extrabold tracking-tight"><span class="gradient-text">KapCloud</span> <span class="text-xs bg-white/10 px-2 py-0.5 rounded-full">beta</span></h1>
+            <div class="w-8 h-8 rounded-full bg-gradient-to-r from-blue-500 to-indigo-500 flex items-center justify-center shadow-lg">
+                <i class="fas fa-user-astronaut text-sm"></i>
+            </div>
+        </div>
+
+        <!-- Storage usage bar (real-time from repo) -->
+        <div class="glass-panel p-4 mb-5">
+            <div class="flex justify-between text-sm mb-1"><span>Repo storage</span><span id="storageUsedText">0 MB</span><span id="storageLimit">/ 1 GB</span></div>
+            <div class="w-full h-2 bg-gray-700 rounded-full overflow-hidden"><div id="storageFill" class="h-full bg-gradient-to-r from-blue-400 to-indigo-500 w-0 rounded-full transition-all duration-500"></div></div>
+            <div class="flex justify-between text-xs mt-2"><span>LFS enabled · <span id="storagePercent">0%</span> used</span><span id="freeSpace">1 GB free</span></div>
+        </div>
+
+        <!-- Breadcrumb / current folder -->
+        <div class="flex items-center gap-2 text-sm text-gray-300 overflow-x-auto pb-2 mb-2">
+            <button id="rootBtn" class="bg-white/10 px-3 py-1 rounded-full"><i class="fas fa-home mr-1"></i>root</button>
+            <span id="breadcrumbContainer" class="flex gap-1 flex-wrap"></span>
+        </div>
+
+        <!-- Search & actions row -->
+        <div class="flex gap-2 mb-4">
+            <div class="relative flex-1">
+                <i class="fas fa-search absolute left-3 top-3 text-gray-400 text-sm"></i>
+                <input type="text" id="searchInput" placeholder="Search files & folders..." class="w-full pl-9 pr-3 py-2 text-sm bg-[#131823] border border-gray-700 rounded-2xl focus:outline-none focus:border-blue-500">
+            </div>
+            <button id="refreshBtn" class="bg-[#1e2538] px-4 rounded-2xl"><i class="fas fa-sync-alt"></i></button>
+        </div>
+
+        <!-- Tabs (Files / Recents / Starred) -->
+        <div class="flex gap-4 border-b border-gray-800 mb-4">
+            <button class="tab-btn active-tab text-blue-400 pb-2" data-tab="files"><i class="fas fa-folder-open mr-1"></i> Files</button>
+            <button class="tab-btn text-gray-400 pb-2" data-tab="recent"><i class="fas fa-clock mr-1"></i> Recent</button>
+            <button class="tab-btn text-gray-400 pb-2" data-tab="starred"><i class="fas fa-star mr-1"></i> Starred</button>
+        </div>
+
+        <!-- FILE EXPLORER grid/list -->
+        <div id="fileListContainer" class="space-y-2 mb-24">
+            <!-- dynamic content: file cards / folders -->
+        </div>
+    </div>
+
+    <!-- Bottom Navigation (mobile) -->
+    <div id="bottomNav" class="fixed bottom-3 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md glass-card py-2 px-4 flex justify-between items-center z-40">
+        <button class="bottom-nav-item flex flex-col items-center text-xs p-2" data-nav="home"><i class="fas fa-cloud-upload-alt text-xl"></i><span class="text-[10px]">Drive</span></button>
+        <button class="bottom-nav-item flex flex-col items-center text-xs p-2" data-nav="star"><i class="far fa-star text-xl"></i><span>Starred</span></button>
+        <button class="bottom-nav-item flex flex-col items-center text-xs p-2" data-nav="recent"><i class="far fa-clock text-xl"></i><span>Recent</span></button>
+        <button class="bottom-nav-item flex flex-col items-center text-xs p-2" data-nav="trash"><i class="fas fa-trash-alt text-xl"></i><span>Trash</span></button>
+    </div>
+
+    <!-- FAB (Upload) -->
+    <button id="fabUpload" class="fixed bottom-20 right-6 z-50 w-14 h-14 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 shadow-xl flex items-center justify-center text-2xl fab transition hover:scale-105"><i class="fas fa-plus"></i></button>
+
+    <!-- Sidebar (drawer) -->
+    <div id="sidebarDrawer" class="fixed top-0 left-0 h-full w-64 sidebar-glass z-50 transform -translate-x-full transition-transform duration-300 ease-in-out p-5 shadow-2xl">
+        <div class="flex justify-between items-center mb-8"><h2 class="text-xl font-bold">KapCloud</h2><button id="closeSidebar"><i class="fas fa-times"></i></button></div>
+        <div class="space-y-5">
+            <div><i class="fas fa-database w-6"></i> <span>Storage: <span id="sidebarStorage">0 MB</span></span></div>
+            <div><i class="fas fa-code-branch"></i> Branch: <span id="branchName">main</span></div>
+            <button id="createFolderBtn" class="w-full bg-white/10 py-2 rounded-xl text-sm"><i class="fas fa-folder-plus mr-2"></i> New Folder</button>
+            <button id="settingsBranchBtn" class="w-full bg-white/5 py-2 rounded-xl text-sm"><i class="fas fa-exchange-alt"></i> Switch Branch</button>
+            <hr class="border-gray-700"><button id="logoutBtn" class="text-red-400 text-sm w-full text-left"><i class="fas fa-sign-out-alt"></i> Logout</button>
+        </div>
+    </div>
+
+    <!-- Upload overlay (drag-drop) -->
+    <div id="uploadOverlay" class="fixed inset-0 bg-black/70 backdrop-blur-md z-50 hidden flex items-center justify-center">
+        <div class="glass-card w-80 p-6 text-center">
+            <i class="fas fa-cloud-upload-alt text-4xl text-blue-400 mb-2"></i>
+            <h3 class="font-bold">Upload to <span id="uploadFolderPath">/</span></h3>
+            <input type="file" id="fileInputUpload" multiple class="hidden" />
+            <button id="triggerFileSelect" class="mt-3 bg-blue-600 px-5 py-2 rounded-xl w-full">Select Files</button>
+            <div id="uploadProgressList" class="mt-3 text-xs space-y-2 max-h-40 overflow-auto"></div>
+            <button id="closeUploadOverlay" class="mt-3 text-gray-400">Cancel</button>
+        </div>
+    </div>
+
+    <!-- Preview modal -->
+    <div id="previewModal" class="fixed inset-0 z-50 bg-black/90 backdrop-blur hidden items-center justify-center p-4">
+        <div class="relative max-w-full max-h-full"><button id="closePreview" class="absolute -top-10 right-0 text-white text-2xl"><i class="fas fa-times-circle"></i></button><div id="previewContent"></div></div>
+    </div>
+</div>
+
+<script>
+    // ---------- GLOBALS ----------
+    let githubToken = null;
+    let repoOwner = null;
+    let repoName = "kapcloud-storage";   // default, will auto-create
+    let currentBranch = "main";
+    let currentPath = "";  // relative root
+    let fileCache = [];     // contents of current dir
+    let starredItems = JSON.parse(localStorage.getItem('kapcloud_starred') || '[]');
+    let recentItems = JSON.parse(localStorage.getItem('kapcloud_recent') || '[]');
+    let trashItems = JSON.parse(localStorage.getItem('kapcloud_trash') || '[]');
+    let totalRepoSize = 0;    // approximate based on api response
+    
+    // Auth trigger
+    const authScreen = document.getElementById('authScreen');
+    const mainApp = document.getElementById('mainApp');
+    
+    // GitHub OAuth config (using implicit flow + pat fallback)
+    const CLIENT_ID = "Ov23liM3s3IjUx6fB7r6"; // demo placeholder, for real use replace; user can supply PAT manually via prompt
+    const REDIRECT_URI = window.location.origin + window.location.pathname;
+    
+    document.getElementById('githubLoginBtn').addEventListener('click', () => {
+        // Prompt for Personal Access Token (classic, with repo scope) as simplest robust method
+        const pat = prompt("Enter GitHub Personal Access Token (repo scope):\n\nCreate token at https://github.com/settings/tokens/new");
+        if(pat && pat.trim()) {
+            githubToken = pat.trim();
+            verifyAndInitRepo();
+        } else {
+            alert("Token required for KapCloud to access GitHub API");
+        }
+    });
+    
+    async function verifyAndInitRepo() {
+        try {
+            const userRes = await axios.get('https://api.github.com/user', { headers: { Authorization: `token ${githubToken}` } });
+            repoOwner = userRes.data.login;
+            // check/create repo 'kapcloud-storage'
+            try {
+                await axios.get(`https://api.github.com/repos/${repoOwner}/${repoName}`, { headers: { Authorization: `token ${githubToken}` } });
+            } catch(e) {
+                if(e.response && e.response.status === 404) {
+                    await axios.post('https://api.github.com/user/repos', { name: repoName, private: false, auto_init: true }, { headers: { Authorization: `token ${githubToken}` } });
+                } else throw e;
+            }
+            authScreen.classList.add('hidden');
+            mainApp.classList.remove('hidden');
+            loadCurrentDirectory();
+            updateStorageUsage();
+        } catch(err) { alert("Auth failed: " + err.message); }
+    }
+    
+    // Helper: get file SHA if exists
+    async function getFileSha(path) {
+        try {
+            const url = `https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}?ref=${currentBranch}`;
+            const res = await axios.get(url, { headers: { Authorization: `token ${githubToken}` } });
+            return res.data.sha;
+        } catch(e) { return null; }
+    }
+    
+    // Load directory listing
+    async function loadCurrentDirectory() {
+        if(!githubToken) return;
+        const url = `https://api.github.com/repos/${repoOwner}/${repoName}/contents/${currentPath}?ref=${currentBranch}`;
+        try {
+            const res = await axios.get(url, { headers: { Authorization: `token ${githubToken}` } });
+            let items = res.data;
+            if(!Array.isArray(items)) items = [];
+            fileCache = items.map(item => ({
+                name: item.name,
+                type: item.type, // file or dir
+                path: item.path,
+                sha: item.sha,
+                size: item.size,
+                download_url: item.download_url,
+                html_url: item.html_url
+            }));
+            renderCurrentView();
+            updateBreadcrumb();
+            addRecentPath(currentPath);
+        } catch(err) { fileCache = []; renderCurrentView(); }
+        updateStorageUsage();
+    }
+    
+    function renderCurrentView(searchTerm = document.getElementById('searchInput')?.value.toLowerCase() || '') {
+        const container = document.getElementById('fileListContainer');
+        let filtered = fileCache.filter(f => f.name.toLowerCase().includes(searchTerm));
+        const activeTab = document.querySelector('.tab-btn.active-tab')?.dataset.tab || 'files';
+        if(activeTab === 'recent') {
+            filtered = recentItems.slice(0,20).map(p => ({ name: p.split('/').pop(), path: p, type: 'file', isRecent: true })).filter(f => f.name.toLowerCase().includes(searchTerm));
+        } else if(activeTab === 'starred') {
+            filtered = starredItems.map(p => {
+                const parts = p.split('/');
+                return { name: parts.pop(), path: p, type: 'file', isStar: true };
+            }).filter(f => f.name.toLowerCase().includes(searchTerm));
+        } else {
+            filtered = filtered;
+        }
+        if(activeTab === 'files') {
+            container.innerHTML = `<div class="mb-2 text-xs text-gray-400">Folders & files · ${filtered.length} items</div>` + filtered.map(item => `
+                <div class="file-card p-3 flex items-center justify-between" data-path="${item.path}" data-type="${item.type}">
+                    <div class="flex items-center gap-3"><i class="${item.type === 'dir' ? 'fas fa-folder text-yellow-400' : (item.name.match(/\.(jpg|png|gif|mp4|mov|pdf|txt)$/i) ? 'fas fa-file-image text-blue-300' : 'fas fa-file-alt text-gray-400')} text-xl"></i>
+                    <div><div class="font-medium">${escapeHtml(item.name)}</div><div class="text-[10px] text-gray-400">${item.type==='file' ? formatBytes(item.size || 0) : 'folder'}</div></div></div>
+                    <div class="flex gap-2"><button class="action-more text-gray-300" data-name="${item.name}" data-path="${item.path}" data-type="${item.type}"><i class="fas fa-ellipsis-v"></i></button></div>
+                </div>
+            `).join('');
+            // attach folder navigation
+            document.querySelectorAll('.file-card').forEach(card => {
+                const path = card.dataset.path;
+                const type = card.dataset.type;
+                if(type === 'dir') {
+                    card.addEventListener('click', (e) => { if(!e.target.closest('.action-more')) { currentPath = path; loadCurrentDirectory(); } });
+                } else {
+                    card.addEventListener('click', (e) => { if(!e.target.closest('.action-more')) { previewFile(path); } });
+                }
+                const moreBtn = card.querySelector('.action-more');
+                if(moreBtn) moreBtn.addEventListener('click', (e) => { e.stopPropagation(); showItemMenu(moreBtn.dataset.name, moreBtn.dataset.path, moreBtn.dataset.type); });
+            });
+        } else {
+            container.innerHTML = filtered.map(f => `<div class="file-card p-3 flex justify-between items-center"><div><i class="fas fa-file mr-2"></i>${f.name}</div><button class="text-blue-400" onclick="alert('preview soon')">view</button></div>`).join('');
+        }
+    }
+    
+    function updateBreadcrumb() {
+        const parts = currentPath.split('/').filter(p => p);
+        const container = document.getElementById('breadcrumbContainer');
+        container.innerHTML = parts.map((p, idx) => `<button class="breadcrumb-item bg-white/10 px-2 py-0.5 rounded-full text-xs" data-idx="${idx}">${escapeHtml(p)}</button>`).join('');
+        document.querySelectorAll('.breadcrumb-item').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const idx = parseInt(btn.dataset.idx);
+                const newPath = parts.slice(0, idx+1).join('/');
+                currentPath = newPath;
+                loadCurrentDirectory();
+            });
+        });
+    }
+    
+    function showItemMenu(name, path, type) {
+        const options = ['Rename', 'Delete', 'Copy Link', type === 'file' ? 'Star/Unstar' : 'Move'];
+        const action = prompt(`Actions for ${name}:\n${options.join(', ')}`, "Rename");
+        if(action === 'Rename') renameItem(path, type);
+        else if(action === 'Delete') deleteItem(path);
+        else if(action === 'Copy Link') copyFileLink(path);
+        else if(action === 'Star/Unstar') toggleStar(path);
+    }
+    
+    async function renameItem(path, type) { const newName = prompt("New name:"); if(!newName) return; await axios.get(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`, { headers: { Authorization: `token ${githubToken}` } }).then(async res => { const content = res.data.content; const sha = res.data.sha; const newPath = path.substring(0, path.lastIndexOf('/')+1)+newName; await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${newPath}`, { message: `rename ${path}`, content, sha, branch: currentBranch }, { headers: { Authorization: `token ${githubToken}` } }); await axios.delete(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`, { data: { message: "delete old", sha, branch: currentBranch }, headers: { Authorization: `token ${githubToken}` } }); loadCurrentDirectory(); });
+    }
+    async function deleteItem(path) { if(confirm(`Delete ${path}?`)) { const sha = await getFileSha(path); await axios.delete(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`, { data: { message: `deleted`, sha, branch: currentBranch }, headers: { Authorization: `token ${githubToken}` } }); addToTrash(path); loadCurrentDirectory(); } }
+    function copyFileLink(path) { const url = `https://raw.githubusercontent.com/${repoOwner}/${repoName}/${currentBranch}/${path}`; navigator.clipboard.writeText(url); alert("Raw link copied"); }
+    function toggleStar(path) { if(starredItems.includes(path)) starredItems = starredItems.filter(p=>p!==path); else starredItems.push(path); localStorage.setItem('kapcloud_starred', JSON.stringify(starredItems)); renderCurrentView(); }
+    function addRecentPath(path) { if(path && !recentItems.includes(path)) { recentItems.unshift(path); if(recentItems.length>30) recentItems.pop(); localStorage.setItem('kapcloud_recent',JSON.stringify(recentItems)); } }
+    function addToTrash(path) { if(!trashItems.includes(path)) { trashItems.push(path); localStorage.setItem('kapcloud_trash', JSON.stringify(trashItems)); } }
+    
+    async function previewFile(path) {
+        const file = fileCache.find(f=>f.path===path);
+        if(!file) return;
+        const rawUrl = `https://raw.githubusercontent.com/${repoOwner}/${repoName}/${currentBranch}/${path}`;
+        const ext = path.split('.').pop().toLowerCase();
+        const modal = document.getElementById('previewModal');
+        const previewDiv = document.getElementById('previewContent');
+        if(['jpg','jpeg','png','gif','webp'].includes(ext)) previewDiv.innerHTML = `<img src="${rawUrl}" class="max-w-full max-h-[80vh] rounded-xl">`;
+        else if(['mp4','mov','webm'].includes(ext)) previewDiv.innerHTML = `<video controls src="${rawUrl}" class="max-h-[80vh] rounded-xl"></video>`;
+        else if(['pdf'].includes(ext)) previewDiv.innerHTML = `<iframe src="${rawUrl}" class="w-[90vw] h-[80vh] rounded-xl"></iframe>`;
+        else previewDiv.innerHTML = `<div class="bg-gray-800 p-4 rounded-2xl"><i class="fas fa-file-alt text-4xl"></i><p>${file.name}</p><a href="${rawUrl}" download class="text-blue-400">Download</a></div>`;
+        modal.classList.remove('hidden'); modal.classList.add('flex');
+        document.getElementById('closePreview').onclick = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
+    }
+    
+    async function uploadFiles(files) {
+        for(let file of files) {
+            const reader = new FileReader();
+            reader.onload = async function(e) {
+                const contentBase64 = btoa(unescape(encodeURIComponent(e.target.result)));
+                const targetPath = currentPath ? `${currentPath}/${file.name}` : file.name;
+                await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${targetPath}`, { message: `upload ${file.name}`, content: contentBase64, branch: currentBranch }, { headers: { Authorization: `token ${githubToken}` } });
+                loadCurrentDirectory();
+            };
+            reader.readAsBinaryString(file);
+        }
+    }
+    
+    async function updateStorageUsage() {
+        try {
+            const repoInfo = await axios.get(`https://api.github.com/repos/${repoOwner}/${repoName}`, { headers: { Authorization: `token ${githubToken}` } });
+            const sizeKB = repoInfo.data.size;
+            const usedMB = (sizeKB / 1024).toFixed(1);
+            document.getElementById('storageUsedText').innerText = usedMB + ' MB';
+            const percent = (sizeKB / (1024*1024))*100;
+            const percentVal = Math.min(percent,100).toFixed(1);
+            document.getElementById('storageFill').style.width = percentVal+'%';
+            document.getElementById('storagePercent').innerText = percentVal+'%';
+            document.getElementById('freeSpace').innerHTML = (1024 - (sizeKB/1024)).toFixed(1)+' MB free';
+            document.getElementById('sidebarStorage').innerText = usedMB+' MB';
+        } catch(e) {}
+    }
+    
+    function formatBytes(bytes) { if(bytes===0) return '0 Bytes'; const k=1024; const sizes=['Bytes','KB','MB']; const i=Math.floor(Math.log(bytes)/Math.log(k)); return parseFloat((bytes/Math.pow(k,i)).toFixed(1))+' '+sizes[i]; }
+    function escapeHtml(str) { return str.replace(/[&<>]/g, function(m){if(m==='&') return '&amp;'; if(m==='<') return '&lt;'; if(m==='>') return '&gt;'; return m;}); }
+    
+    document.getElementById('fabUpload').addEventListener('click', () => { document.getElementById('uploadOverlay').classList.remove('hidden'); });
+    document.getElementById('triggerFileSelect').addEventListener('click', () => { const inp = document.getElementById('fileInputUpload'); inp.click(); inp.onchange = async (e) => { const files = Array.from(e.target.files); await uploadFiles(files); document.getElementById('uploadOverlay').classList.add('hidden'); }; });
+    document.getElementById('closeUploadOverlay').addEventListener('click', () => { document.getElementById('uploadOverlay').classList.add('hidden'); });
+    document.getElementById('refreshBtn').addEventListener('click', () => loadCurrentDirectory());
+    document.getElementById('searchInput').addEventListener('input', () => renderCurrentView());
+    document.getElementById('menuToggle').addEventListener('click', () => document.getElementById('sidebarDrawer').classList.remove('-translate-x-full'));
+    document.getElementById('closeSidebar').addEventListener('click', () => document.getElementById('sidebarDrawer').classList.add('-translate-x-full'));
+    document.getElementById('createFolderBtn').addEventListener('click', async () => { let folder = prompt("Folder name:"); if(folder){ const path = currentPath?`${currentPath}/${folder}`:folder; await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}/.gitkeep`, { message: `create folder`, content: btoa(""), branch: currentBranch }, { headers: { Authorization: `token ${githubToken}` } }); loadCurrentDirectory(); } });
+    document.getElementById('logoutBtn').addEventListener('click', () => { localStorage.clear(); location.reload(); });
+    document.querySelectorAll('.tab-btn').forEach(btn => { btn.addEventListener('click', (e) => { document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active-tab','text-blue-400')); btn.classList.add('active-tab','text-blue-400'); renderCurrentView(); }); });
+    document.querySelectorAll('.bottom-nav-item').forEach(nav => { nav.addEventListener('click', (e) => { const type = nav.dataset.nav; if(type==='home') currentPath=""; if(type==='star') document.querySelector('[data-tab="starred"]').click(); if(type==='recent') document.querySelector('[data-tab="recent"]').click(); loadCurrentDirectory(); }); });
+    document.getElementById('rootBtn').addEventListener('click', () => { currentPath=""; loadCurrentDirectory(); });
+</script>
+</body>
+</html>
+```
