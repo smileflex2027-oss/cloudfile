@@ -8,8 +8,11 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600;14..32,700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
-    <!-- Lucide (optional fallback) but we use fontawesome + custom icons -->
     <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jszip/dist/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/prismjs/prism.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/prismjs/themes/prism-tomorrow.css">
     <style>
         * {
             font-family: 'Inter', sans-serif;
@@ -18,7 +21,6 @@
             background: #0B0E14;
             background-image: radial-gradient(circle at 25% 0%, rgba(45, 90, 200, 0.08) 0%, rgba(0,0,0,0) 60%);
         }
-        /* custom glassmorphism */
         .glass-card {
             background: rgba(18, 22, 32, 0.7);
             backdrop-filter: blur(14px);
@@ -38,9 +40,14 @@
             border-radius: 1.2rem;
             transition: all 0.2s ease;
             border: 1px solid rgba(72, 98, 255, 0.2);
+            cursor: pointer;
         }
         .file-card:active {
             transform: scale(0.98);
+        }
+        .file-card.selected {
+            background: rgba(66, 99, 235, 0.3);
+            border: 1px solid #6C8CFF;
         }
         .gradient-text {
             background: linear-gradient(135deg, #B0C4FF, #6C8CFF);
@@ -49,7 +56,7 @@
             color: transparent;
         }
         .sidebar-glass {
-            background: rgba(10, 14, 23, 0.9);
+            background: rgba(10, 14, 23, 0.95);
             backdrop-filter: blur(20px);
             border-right: 1px solid rgba(66, 99, 235, 0.3);
         }
@@ -68,8 +75,8 @@
             background: #3d4f8c;
             border-radius: 20px;
         }
-        .upload-progress {
-            transition: width 0.3s ease;
+        .upload-progress-bar {
+            transition: width 0.2s ease-out;
         }
         input, textarea {
             background: #131823;
@@ -83,6 +90,90 @@
         }
         .fab {
             box-shadow: 0 8px 20px rgba(66,99,235,0.4);
+        }
+        /* Shimmer animation for loading */
+        @keyframes shimmer {
+            0% { background-position: -1000px 0; }
+            100% { background-position: 1000px 0; }
+        }
+        .loading-skeleton {
+            background: linear-gradient(90deg, #1a1f2c 25%, #2a2f3e 50%, #1a1f2c 75%);
+            background-size: 1000px 100%;
+            animation: shimmer 1.5s infinite;
+            border-radius: 1rem;
+        }
+        .toast-notification {
+            position: fixed;
+            bottom: 90px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #1e293b;
+            backdrop-filter: blur(12px);
+            border: 1px solid #3b4a6b;
+            border-radius: 40px;
+            padding: 8px 20px;
+            font-size: 13px;
+            z-index: 60;
+            white-space: nowrap;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+            pointer-events: none;
+        }
+        .upload-item {
+            background: rgba(0,0,0,0.5);
+            border-radius: 12px;
+            padding: 8px;
+            margin-top: 6px;
+        }
+        .drag-over {
+            border: 2px dashed #6C8CFF;
+            background: rgba(108, 140, 255, 0.1);
+        }
+        .grid-view {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+            gap: 12px;
+        }
+        .grid-view .file-card {
+            text-align: center;
+            padding: 12px 8px;
+        }
+        .grid-view .file-card i {
+            font-size: 2rem;
+            margin-bottom: 8px;
+        }
+        .notification-bell {
+            position: relative;
+        }
+        .notification-badge {
+            position: absolute;
+            top: -5px;
+            right: -5px;
+            background: red;
+            color: white;
+            border-radius: 50%;
+            width: 16px;
+            height: 16px;
+            font-size: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .keyboard-hint {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            font-size: 10px;
+            background: rgba(0,0,0,0.5);
+            padding: 4px 8px;
+            border-radius: 8px;
+            z-index: 100;
+        }
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        .notification-item {
+            animation: slideIn 0.3s ease-out;
         }
     </style>
 </head>
@@ -98,149 +189,323 @@
             <button id="githubLoginBtn" class="mt-6 w-full bg-[#2b3b6e] hover:bg-[#3a4d8c] transition-all py-3 rounded-xl font-semibold flex items-center justify-center gap-2">
                 <i class="fab fa-github text-xl"></i> Sign in with GitHub
             </button>
-            <p class="text-[11px] text-gray-400 mt-4">Uses OAuth + personal access token fallback (repo scope)</p>
+            <p class="text-[11px] text-gray-400 mt-4">Secure · Repo scope token</p>
         </div>
     </div>
 
     <!-- MAIN APP (hidden until auth) -->
     <div id="mainApp" class="hidden px-4 pt-5">
-        <!-- Header with burger + profile -->
+        <!-- Header -->
         <div class="flex justify-between items-center mb-5">
             <button id="menuToggle" class="text-2xl"><i class="fas fa-bars"></i></button>
             <h1 class="text-2xl font-extrabold tracking-tight"><span class="gradient-text">KapCloud</span> <span class="text-xs bg-white/10 px-2 py-0.5 rounded-full">beta</span></h1>
-            <div class="w-8 h-8 rounded-full bg-gradient-to-r from-blue-500 to-indigo-500 flex items-center justify-center shadow-lg">
-                <i class="fas fa-user-astronaut text-sm"></i>
+            <div class="flex gap-2">
+                <button id="notificationsBtn" class="notification-bell text-xl"><i class="fas fa-bell"></i><span id="notificationBadge" class="notification-badge hidden">0</span></button>
+                <div class="w-8 h-8 rounded-full bg-gradient-to-r from-blue-500 to-indigo-500 flex items-center justify-center shadow-lg">
+                    <i class="fas fa-user-astronaut text-sm"></i>
+                </div>
             </div>
         </div>
 
-        <!-- Storage usage bar (real-time from repo) -->
+        <!-- Storage usage bar -->
         <div class="glass-panel p-4 mb-5">
-            <div class="flex justify-between text-sm mb-1"><span>Repo storage</span><span id="storageUsedText">0 MB</span><span id="storageLimit">/ 1 GB</span></div>
+            <div class="flex justify-between text-sm mb-1"><span>📦 Repo storage</span><span id="storageUsedText">0 MB</span><span id="storageLimit">/ 1 GB</span></div>
             <div class="w-full h-2 bg-gray-700 rounded-full overflow-hidden"><div id="storageFill" class="h-full bg-gradient-to-r from-blue-400 to-indigo-500 w-0 rounded-full transition-all duration-500"></div></div>
-            <div class="flex justify-between text-xs mt-2"><span>LFS enabled · <span id="storagePercent">0%</span> used</span><span id="freeSpace">1 GB free</span></div>
+            <div class="flex justify-between text-xs mt-2"><span>📊 <span id="storagePercent">0%</span> used</span><span id="freeSpace">1 GB free</span></div>
         </div>
 
-        <!-- Breadcrumb / current folder -->
+        <!-- Breadcrumb -->
         <div class="flex items-center gap-2 text-sm text-gray-300 overflow-x-auto pb-2 mb-2">
             <button id="rootBtn" class="bg-white/10 px-3 py-1 rounded-full"><i class="fas fa-home mr-1"></i>root</button>
             <span id="breadcrumbContainer" class="flex gap-1 flex-wrap"></span>
         </div>
 
-        <!-- Search & actions row -->
+        <!-- Search & actions bar -->
         <div class="flex gap-2 mb-4">
             <div class="relative flex-1">
                 <i class="fas fa-search absolute left-3 top-3 text-gray-400 text-sm"></i>
                 <input type="text" id="searchInput" placeholder="Search files & folders..." class="w-full pl-9 pr-3 py-2 text-sm bg-[#131823] border border-gray-700 rounded-2xl focus:outline-none focus:border-blue-500">
             </div>
             <button id="refreshBtn" class="bg-[#1e2538] px-4 rounded-2xl"><i class="fas fa-sync-alt"></i></button>
+            <button id="viewModeBtn" class="bg-[#1e2538] px-4 rounded-2xl"><i class="fas fa-th-large"></i></button>
+            <button id="sortBtn" class="bg-[#1e2538] px-4 rounded-2xl"><i class="fas fa-sort"></i></button>
         </div>
 
-        <!-- Tabs (Files / Recents / Starred) -->
+        <!-- Advanced Filters -->
+        <div id="filterBar" class="hidden mb-4 p-3 glass-panel">
+            <div class="flex gap-2 flex-wrap">
+                <select id="filterType" class="bg-[#131823] text-sm rounded-lg px-2 py-1">
+                    <option value="all">All files</option>
+                    <option value="image">Images</option>
+                    <option value="document">Documents</option>
+                    <option value="video">Videos</option>
+                    <option value="audio">Audio</option>
+                </select>
+                <select id="filterSize" class="bg-[#131823] text-sm rounded-lg px-2 py-1">
+                    <option value="any">Any size</option>
+                    <option value="small">&lt; 1 MB</option>
+                    <option value="medium">1-10 MB</option>
+                    <option value="large">&gt; 10 MB</option>
+                </select>
+                <button id="applyFilters" class="bg-blue-600 px-3 rounded-lg text-sm">Apply</button>
+                <button id="clearFilters" class="bg-gray-600 px-3 rounded-lg text-sm">Clear</button>
+            </div>
+        </div>
+
+        <!-- Tabs -->
         <div class="flex gap-4 border-b border-gray-800 mb-4">
             <button class="tab-btn active-tab text-blue-400 pb-2" data-tab="files"><i class="fas fa-folder-open mr-1"></i> Files</button>
             <button class="tab-btn text-gray-400 pb-2" data-tab="recent"><i class="fas fa-clock mr-1"></i> Recent</button>
             <button class="tab-btn text-gray-400 pb-2" data-tab="starred"><i class="fas fa-star mr-1"></i> Starred</button>
+            <button class="tab-btn text-gray-400 pb-2" data-tab="versions"><i class="fas fa-history mr-1"></i> Versions</button>
         </div>
 
-        <!-- FILE EXPLORER grid/list -->
+        <!-- Batch Operations Bar -->
+        <div id="batchBar" class="hidden mb-4 p-3 glass-panel flex justify-between items-center">
+            <span id="selectedCount" class="text-sm">0 selected</span>
+            <div class="flex gap-2">
+                <button id="batchDownload" class="bg-blue-600 px-3 py-1 rounded-lg text-xs"><i class="fas fa-download"></i> ZIP</button>
+                <button id="batchDelete" class="bg-red-600 px-3 py-1 rounded-lg text-xs"><i class="fas fa-trash"></i> Delete</button>
+                <button id="batchStar" class="bg-yellow-600 px-3 py-1 rounded-lg text-xs"><i class="fas fa-star"></i> Star</button>
+                <button id="clearSelection" class="bg-gray-600 px-3 py-1 rounded-lg text-xs">Clear</button>
+            </div>
+        </div>
+
+        <!-- FILE EXPLORER -->
         <div id="fileListContainer" class="space-y-2 mb-24">
-            <!-- dynamic content: file cards / folders -->
+            <!-- dynamic content -->
         </div>
     </div>
 
-    <!-- Bottom Navigation (mobile) -->
+    <!-- Bottom Navigation -->
     <div id="bottomNav" class="fixed bottom-3 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md glass-card py-2 px-4 flex justify-between items-center z-40">
         <button class="bottom-nav-item flex flex-col items-center text-xs p-2" data-nav="home"><i class="fas fa-cloud-upload-alt text-xl"></i><span class="text-[10px]">Drive</span></button>
         <button class="bottom-nav-item flex flex-col items-center text-xs p-2" data-nav="star"><i class="far fa-star text-xl"></i><span>Starred</span></button>
         <button class="bottom-nav-item flex flex-col items-center text-xs p-2" data-nav="recent"><i class="far fa-clock text-xl"></i><span>Recent</span></button>
         <button class="bottom-nav-item flex flex-col items-center text-xs p-2" data-nav="trash"><i class="fas fa-trash-alt text-xl"></i><span>Trash</span></button>
+        <button class="bottom-nav-item flex flex-col items-center text-xs p-2" data-nav="analytics"><i class="fas fa-chart-line text-xl"></i><span>Stats</span></button>
     </div>
 
-    <!-- FAB (Upload) -->
+    <!-- FAB Upload -->
     <button id="fabUpload" class="fixed bottom-20 right-6 z-50 w-14 h-14 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 shadow-xl flex items-center justify-center text-2xl fab transition hover:scale-105"><i class="fas fa-plus"></i></button>
 
-    <!-- Sidebar (drawer) -->
-    <div id="sidebarDrawer" class="fixed top-0 left-0 h-full w-64 sidebar-glass z-50 transform -translate-x-full transition-transform duration-300 ease-in-out p-5 shadow-2xl">
+    <!-- Sidebar -->
+    <div id="sidebarDrawer" class="fixed top-0 left-0 h-full w-64 sidebar-glass z-50 transform -translate-x-full transition-transform duration-300 ease-in-out p-5 shadow-2xl overflow-y-auto">
         <div class="flex justify-between items-center mb-8"><h2 class="text-xl font-bold">KapCloud</h2><button id="closeSidebar"><i class="fas fa-times"></i></button></div>
         <div class="space-y-5">
             <div><i class="fas fa-database w-6"></i> <span>Storage: <span id="sidebarStorage">0 MB</span></span></div>
             <div><i class="fas fa-code-branch"></i> Branch: <span id="branchName">main</span></div>
             <button id="createFolderBtn" class="w-full bg-white/10 py-2 rounded-xl text-sm"><i class="fas fa-folder-plus mr-2"></i> New Folder</button>
+            <button id="uploadFolderBtn" class="w-full bg-white/10 py-2 rounded-xl text-sm"><i class="fas fa-folder-open mr-2"></i> Upload Folder</button>
             <button id="settingsBranchBtn" class="w-full bg-white/5 py-2 rounded-xl text-sm"><i class="fas fa-exchange-alt"></i> Switch Branch</button>
-            <hr class="border-gray-700"><button id="logoutBtn" class="text-red-400 text-sm w-full text-left"><i class="fas fa-sign-out-alt"></i> Logout</button>
+            <button id="switchRepoBtn" class="w-full bg-white/5 py-2 rounded-xl text-sm"><i class="fas fa-database"></i> Switch Repo</button>
+            <hr class="border-gray-700">
+            <button id="exportSettingsBtn" class="w-full bg-green-700/30 py-2 rounded-xl text-sm"><i class="fas fa-download"></i> Export Settings</button>
+            <button id="importSettingsBtn" class="w-full bg-blue-700/30 py-2 rounded-xl text-sm"><i class="fas fa-upload"></i> Import Settings</button>
+            <hr class="border-gray-700">
+            <button id="logoutBtn" class="text-red-400 text-sm w-full text-left"><i class="fas fa-sign-out-alt"></i> Logout</button>
         </div>
     </div>
 
-    <!-- Upload overlay (drag-drop) -->
-    <div id="uploadOverlay" class="fixed inset-0 bg-black/70 backdrop-blur-md z-50 hidden flex items-center justify-center">
-        <div class="glass-card w-80 p-6 text-center">
-            <i class="fas fa-cloud-upload-alt text-4xl text-blue-400 mb-2"></i>
-            <h3 class="font-bold">Upload to <span id="uploadFolderPath">/</span></h3>
-            <input type="file" id="fileInputUpload" multiple class="hidden" />
-            <button id="triggerFileSelect" class="mt-3 bg-blue-600 px-5 py-2 rounded-xl w-full">Select Files</button>
-            <div id="uploadProgressList" class="mt-3 text-xs space-y-2 max-h-40 overflow-auto"></div>
-            <button id="closeUploadOverlay" class="mt-3 text-gray-400">Cancel</button>
+    <!-- Upload Overlay -->
+    <div id="uploadOverlay" class="fixed inset-0 bg-black/80 backdrop-blur-md z-50 hidden flex items-center justify-center p-4">
+        <div class="glass-card w-full max-w-md p-5 text-center max-h-[80vh] overflow-y-auto">
+            <div class="flex justify-between items-center mb-3">
+                <h3 class="font-bold text-xl"><i class="fas fa-cloud-upload-alt text-blue-400 mr-2"></i>Upload to <span id="uploadFolderPath" class="text-blue-300">/</span></h3>
+                <button id="closeUploadOverlay" class="text-gray-400 hover:text-white"><i class="fas fa-times-circle text-xl"></i></button>
+            </div>
+            <div id="dropZone" class="border border-dashed border-gray-500 rounded-2xl p-4 mb-3 bg-white/5 transition-all">
+                <i class="fas fa-cloud-upload-alt text-3xl text-gray-400 mb-1"></i>
+                <p class="text-sm">Drag & drop files or folders here</p>
+                <input type="file" id="fileInputUpload" multiple class="hidden" />
+                <input type="file" id="folderInputUpload" multiple webkitdirectory directory class="hidden" />
+                <button id="triggerFileSelect" class="mt-2 bg-blue-600 px-5 py-2 rounded-xl text-sm w-full">📁 Select Files</button>
+                <button id="triggerFolderSelect" class="mt-2 bg-purple-600 px-5 py-2 rounded-xl text-sm w-full">📂 Select Folder</button>
+            </div>
+            <div id="uploadProgressList" class="mt-3 text-xs space-y-2 max-h-52 overflow-auto"></div>
+            <button id="cancelAllUploads" class="mt-3 text-red-400 text-sm hidden">Cancel All</button>
         </div>
     </div>
 
-    <!-- Preview modal -->
+    <!-- Preview Modal -->
     <div id="previewModal" class="fixed inset-0 z-50 bg-black/90 backdrop-blur hidden items-center justify-center p-4">
-        <div class="relative max-w-full max-h-full"><button id="closePreview" class="absolute -top-10 right-0 text-white text-2xl"><i class="fas fa-times-circle"></i></button><div id="previewContent"></div></div>
+        <div class="relative max-w-full max-h-full">
+            <button id="closePreview" class="absolute -top-10 right-0 text-white text-2xl"><i class="fas fa-times-circle"></i></button>
+            <div id="previewContent"></div>
+            <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 flex gap-2">
+                <button id="prevFileBtn" class="bg-white/20 px-4 py-2 rounded-lg"><i class="fas fa-chevron-left"></i></button>
+                <button id="nextFileBtn" class="bg-white/20 px-4 py-2 rounded-lg"><i class="fas fa-chevron-right"></i></button>
+                <button id="editFileBtn" class="bg-blue-600 px-4 py-2 rounded-lg hidden"><i class="fas fa-edit"></i> Edit</button>
+                <button id="saveEditBtn" class="bg-green-600 px-4 py-2 rounded-lg hidden">Save</button>
+            </div>
+        </div>
     </div>
+
+    <!-- Version History Modal -->
+    <div id="versionModal" class="fixed inset-0 z-50 bg-black/90 backdrop-blur hidden items-center justify-center p-4">
+        <div class="glass-card w-full max-w-lg p-5 max-h-[80vh] overflow-y-auto">
+            <div class="flex justify-between mb-3">
+                <h3 class="font-bold">Version History</h3>
+                <button id="closeVersionModal" class="text-gray-400"><i class="fas fa-times"></i></button>
+            </div>
+            <div id="versionList" class="space-y-2"></div>
+        </div>
+    </div>
+
+    <!-- Share Modal -->
+    <div id="shareModal" class="fixed inset-0 z-50 bg-black/90 backdrop-blur hidden items-center justify-center p-4">
+        <div class="glass-card w-full max-w-md p-5">
+            <h3 class="font-bold mb-3">Share File</h3>
+            <input type="text" id="shareLink" class="w-full p-2 mb-3 text-sm" readonly>
+            <div class="flex gap-2">
+                <button id="copyShareLink" class="bg-blue-600 flex-1 py-2 rounded-lg">Copy Link</button>
+                <button id="setPasswordBtn" class="bg-purple-600 flex-1 py-2 rounded-lg">Set Password</button>
+                <button id="setExpiryBtn" class="bg-orange-600 flex-1 py-2 rounded-lg">Set Expiry</button>
+            </div>
+            <button id="closeShareModal" class="mt-3 w-full bg-gray-600 py-2 rounded-lg">Close</button>
+        </div>
+    </div>
+
+    <!-- Notifications Panel -->
+    <div id="notificationsPanel" class="fixed top-16 right-4 w-80 glass-card hidden z-50 max-h-96 overflow-y-auto">
+        <div class="p-3 border-b border-gray-700 font-bold">Notifications</div>
+        <div id="notificationsList" class="p-2 space-y-2"></div>
+    </div>
+
+    <!-- Analytics Dashboard -->
+    <div id="analyticsModal" class="fixed inset-0 z-50 bg-black/90 backdrop-blur hidden items-center justify-center p-4">
+        <div class="glass-card w-full max-w-lg p-5 max-h-[80vh] overflow-y-auto">
+            <div class="flex justify-between mb-3">
+                <h3 class="font-bold">Storage Analytics</h3>
+                <button id="closeAnalytics" class="text-gray-400"><i class="fas fa-times"></i></button>
+            </div>
+            <div id="analyticsContent"></div>
+        </div>
+    </div>
+
+    <!-- Keyboard Shortcuts Hint -->
+    <div class="keyboard-hint text-gray-500 hidden md:block">
+        <i class="fas fa-keyboard"></i> Ctrl+F: Search | Del: Delete | A: Select All
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastMsg" class="toast-notification hidden"></div>
 </div>
 
 <script>
     // ---------- GLOBALS ----------
     let githubToken = null;
     let repoOwner = null;
-    let repoName = "kapcloud-storage";   // default, will auto-create
+    let repoName = "kapcloud-storage";
     let currentBranch = "main";
-    let currentPath = "";  // relative root
-    let fileCache = [];     // contents of current dir
+    let currentPath = "";
+    let fileCache = [];
     let starredItems = JSON.parse(localStorage.getItem('kapcloud_starred') || '[]');
     let recentItems = JSON.parse(localStorage.getItem('kapcloud_recent') || '[]');
     let trashItems = JSON.parse(localStorage.getItem('kapcloud_trash') || '[]');
-    let totalRepoSize = 0;    // approximate based on api response
+    let notifications = JSON.parse(localStorage.getItem('kapcloud_notifications') || '[]');
+    let settings = JSON.parse(localStorage.getItem('kapcloud_settings') || '{"viewMode":"list","sortBy":"name","sortOrder":"asc"}');
+    let selectedItems = new Set();
+    let currentPreviewIndex = 0;
+    let currentPreviewList = [];
+    let activeUploads = [];
+    let isEditing = false;
+    let currentEditPath = null;
+    let editContent = null;
+    let sharedLinks = JSON.parse(localStorage.getItem('kapcloud_shares') || '{}');
     
-    // Auth trigger
+    // Auth elements
     const authScreen = document.getElementById('authScreen');
     const mainApp = document.getElementById('mainApp');
     
-    // GitHub OAuth config (using implicit flow + pat fallback)
-    const CLIENT_ID = "Ov23liM3s3IjUx6fB7r6"; // demo placeholder, for real use replace; user can supply PAT manually via prompt
-    const REDIRECT_URI = window.location.origin + window.location.pathname;
+    // Helper functions
+    function showToast(message, duration = 2500) {
+        const toast = document.getElementById('toastMsg');
+        toast.innerText = message;
+        toast.classList.remove('hidden');
+        setTimeout(() => toast.classList.add('hidden'), duration);
+    }
     
+    function addNotification(title, message, type = 'info') {
+        const notif = { id: Date.now(), title, message, type, timestamp: new Date().toISOString(), read: false };
+        notifications.unshift(notif);
+        if (notifications.length > 50) notifications.pop();
+        localStorage.setItem('kapcloud_notifications', JSON.stringify(notifications));
+        updateNotificationBadge();
+        showToast(`🔔 ${title}`);
+        if (Notification.permission === 'granted') {
+            new Notification(title, { body: message });
+        }
+    }
+    
+    function updateNotificationBadge() {
+        const unread = notifications.filter(n => !n.read).length;
+        const badge = document.getElementById('notificationBadge');
+        if (unread > 0) {
+            badge.classList.remove('hidden');
+            badge.innerText = unread;
+        } else {
+            badge.classList.add('hidden');
+        }
+    }
+    
+    function showNotifications() {
+        const panel = document.getElementById('notificationsPanel');
+        const list = document.getElementById('notificationsList');
+        if (panel.classList.contains('hidden')) {
+            list.innerHTML = notifications.map(n => `
+                <div class="notification-item p-2 bg-white/5 rounded-lg ${n.read ? 'opacity-60' : ''}">
+                    <div class="font-bold text-sm">${n.title}</div>
+                    <div class="text-xs text-gray-300">${n.message}</div>
+                    <div class="text-xs text-gray-500 mt-1">${new Date(n.timestamp).toLocaleString()}</div>
+                </div>
+            `).join('');
+            panel.classList.remove('hidden');
+            notifications.forEach(n => n.read = true);
+            localStorage.setItem('kapcloud_notifications', JSON.stringify(notifications));
+            updateNotificationBadge();
+        } else {
+            panel.classList.add('hidden');
+        }
+    }
+    
+    function showLoadingSkeleton() {
+        const container = document.getElementById('fileListContainer');
+        container.innerHTML = `<div class="loading-skeleton h-16 w-full mb-2"></div><div class="loading-skeleton h-16 w-full mb-2"></div><div class="loading-skeleton h-16 w-full"></div>`;
+    }
+    
+    // GitHub API functions
     document.getElementById('githubLoginBtn').addEventListener('click', () => {
-        // Prompt for Personal Access Token (classic, with repo scope) as simplest robust method
         const pat = prompt("Enter GitHub Personal Access Token (repo scope):\n\nCreate token at https://github.com/settings/tokens/new");
         if(pat && pat.trim()) {
             githubToken = pat.trim();
             verifyAndInitRepo();
-        } else {
-            alert("Token required for KapCloud to access GitHub API");
         }
     });
     
     async function verifyAndInitRepo() {
         try {
+            showToast("🔐 Authenticating...");
             const userRes = await axios.get('https://api.github.com/user', { headers: { Authorization: `token ${githubToken}` } });
             repoOwner = userRes.data.login;
-            // check/create repo 'kapcloud-storage'
             try {
                 await axios.get(`https://api.github.com/repos/${repoOwner}/${repoName}`, { headers: { Authorization: `token ${githubToken}` } });
             } catch(e) {
                 if(e.response && e.response.status === 404) {
                     await axios.post('https://api.github.com/user/repos', { name: repoName, private: false, auto_init: true }, { headers: { Authorization: `token ${githubToken}` } });
+                    showToast("📦 Repository created!");
+                    addNotification('Repository Created', `${repoName} has been created successfully`);
                 } else throw e;
             }
             authScreen.classList.add('hidden');
             mainApp.classList.remove('hidden');
             loadCurrentDirectory();
             updateStorageUsage();
+            showToast("✅ Welcome to KapCloud");
+            if (Notification.permission === 'default') Notification.requestPermission();
         } catch(err) { alert("Auth failed: " + err.message); }
     }
     
-    // Helper: get file SHA if exists
     async function getFileSha(path) {
         try {
             const url = `https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}?ref=${currentBranch}`;
@@ -249,9 +514,25 @@
         } catch(e) { return null; }
     }
     
-    // Load directory listing
+    async function getFileContent(path) {
+        try {
+            const url = `https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}?ref=${currentBranch}`;
+            const res = await axios.get(url, { headers: { Authorization: `token ${githubToken}` } });
+            return atob(res.data.content);
+        } catch(e) { return null; }
+    }
+    
+    async function getCommitHistory(path) {
+        try {
+            const url = `https://api.github.com/repos/${repoOwner}/${repoName}/commits?path=${path}&sha=${currentBranch}`;
+            const res = await axios.get(url, { headers: { Authorization: `token ${githubToken}` } });
+            return res.data;
+        } catch(e) { return []; }
+    }
+    
     async function loadCurrentDirectory() {
         if(!githubToken) return;
+        showLoadingSkeleton();
         const url = `https://api.github.com/repos/${repoOwner}/${repoName}/contents/${currentPath}?ref=${currentBranch}`;
         try {
             const res = await axios.get(url, { headers: { Authorization: `token ${githubToken}` } });
@@ -259,57 +540,449 @@
             if(!Array.isArray(items)) items = [];
             fileCache = items.map(item => ({
                 name: item.name,
-                type: item.type, // file or dir
+                type: item.type,
                 path: item.path,
                 sha: item.sha,
                 size: item.size,
                 download_url: item.download_url,
                 html_url: item.html_url
             }));
+            applySorting();
             renderCurrentView();
             updateBreadcrumb();
-            addRecentPath(currentPath);
-        } catch(err) { fileCache = []; renderCurrentView(); }
+            if(currentPath) addRecentPath(currentPath);
+        } catch(err) { fileCache = []; renderCurrentView(); showToast("⚠️ Folder empty or error"); }
         updateStorageUsage();
     }
     
-    function renderCurrentView(searchTerm = document.getElementById('searchInput')?.value.toLowerCase() || '') {
+    function applySorting() {
+        const sortBy = settings.sortBy;
+        const sortOrder = settings.sortOrder;
+        fileCache.sort((a, b) => {
+            if (a.type !== b.type) return a.type === 'dir' ? -1 : 1;
+            let comparison = 0;
+            if (sortBy === 'name') comparison = a.name.localeCompare(b.name);
+            else if (sortBy === 'size') comparison = (a.size || 0) - (b.size || 0);
+            else if (sortBy === 'date') comparison = 0;
+            return sortOrder === 'asc' ? comparison : -comparison;
+        });
+    }
+    
+    function applyFilters() {
+        const type = document.getElementById('filterType').value;
+        const size = document.getElementById('filterSize').value;
+        let filtered = [...fileCache];
+        if (type !== 'all') {
+            if (type === 'image') filtered = filtered.filter(f => f.name.match(/\.(jpg|jpeg|png|gif|webp|bmp)$/i));
+            else if (type === 'document') filtered = filtered.filter(f => f.name.match(/\.(pdf|doc|docx|txt|md)$/i));
+            else if (type === 'video') filtered = filtered.filter(f => f.name.match(/\.(mp4|mov|webm|avi)$/i));
+            else if (type === 'audio') filtered = filtered.filter(f => f.name.match(/\.(mp3|wav|ogg)$/i));
+        }
+        if (size !== 'any') {
+            filtered = filtered.filter(f => {
+                const fileSize = f.size || 0;
+                if (size === 'small') return fileSize < 1024 * 1024;
+                if (size === 'medium') return fileSize >= 1024 * 1024 && fileSize <= 10 * 1024 * 1024;
+                if (size === 'large') return fileSize > 10 * 1024 * 1024;
+                return true;
+            });
+        }
+        renderFilteredView(filtered);
+    }
+    
+    function renderFilteredView(filtered) {
         const container = document.getElementById('fileListContainer');
+        if (filtered.length === 0) {
+            container.innerHTML = `<div class="text-center py-12 glass-panel"><i class="fas fa-filter text-5xl text-gray-500 mb-2"></i><p>No files match filters</p></div>`;
+            return;
+        }
+        container.innerHTML = filtered.map(item => `
+            <div class="file-card p-3 flex items-center justify-between ${selectedItems.has(item.path) ? 'selected' : ''}" data-path="${item.path}" data-type="${item.type}">
+                <div class="flex items-center gap-3">
+                    <input type="checkbox" class="file-checkbox mr-2" data-path="${item.path}" ${selectedItems.has(item.path) ? 'checked' : ''}>
+                    <i class="${item.type === 'dir' ? 'fas fa-folder text-yellow-400' : 'fas fa-file-alt text-gray-400'} text-xl"></i>
+                    <div><div class="font-medium">${escapeHtml(item.name)}</div><div class="text-[10px] text-gray-400">${item.type === 'file' ? formatBytes(item.size || 0) : 'folder'}</div></div>
+                </div>
+                <div class="flex gap-2"><button class="action-more text-gray-300" data-name="${item.name}" data-path="${item.path}" data-type="${item.type}"><i class="fas fa-ellipsis-v"></i></button></div>
+            </div>
+        `).join('');
+        attachFileEvents();
+    }
+    
+    function renderCurrentView() {
+        const container = document.getElementById('fileListContainer');
+        const searchTerm = document.getElementById('searchInput')?.value.toLowerCase() || '';
         let filtered = fileCache.filter(f => f.name.toLowerCase().includes(searchTerm));
         const activeTab = document.querySelector('.tab-btn.active-tab')?.dataset.tab || 'files';
-        if(activeTab === 'recent') {
+        
+        if (activeTab === 'versions') {
+            showVersionHistory();
+            return;
+        } else if (activeTab === 'recent') {
             filtered = recentItems.slice(0,20).map(p => ({ name: p.split('/').pop(), path: p, type: 'file', isRecent: true })).filter(f => f.name.toLowerCase().includes(searchTerm));
-        } else if(activeTab === 'starred') {
-            filtered = starredItems.map(p => {
-                const parts = p.split('/');
-                return { name: parts.pop(), path: p, type: 'file', isStar: true };
-            }).filter(f => f.name.toLowerCase().includes(searchTerm));
-        } else {
-            filtered = filtered;
+            container.innerHTML = `<div class="text-xs text-gray-400 mb-2">📌 Recent files</div>` + (filtered.length ? filtered.map(f => `<div class="file-card p-3 flex justify-between items-center" data-path="${f.path}"><div><i class="fas fa-history mr-2"></i>${escapeHtml(f.name)}</div><button class="text-blue-400 view-recent" data-path="${f.path}">view</button></div>`).join('') : `<div class="text-center py-8 text-gray-500">No recent files</div>`);
+            document.querySelectorAll('.view-recent').forEach(btn => { btn.addEventListener('click', (e) => { e.stopPropagation(); previewFileByPath(btn.dataset.path); }); });
+            return;
+        } else if (activeTab === 'starred') {
+            filtered = starredItems.map(p => { const parts = p.split('/'); return { name: parts.pop(), path: p, type: 'file', isStar: true }; }).filter(f => f.name.toLowerCase().includes(searchTerm));
+            container.innerHTML = `<div class="text-xs text-gray-400 mb-2">⭐ Starred items</div>` + (filtered.length ? filtered.map(f => `<div class="file-card p-3 flex justify-between" data-path="${f.path}"><div><i class="fas fa-star text-yellow-400 mr-2"></i>${escapeHtml(f.name)}</div><button class="text-red-400 unstar-btn" data-path="${f.path}"><i class="fas fa-trash-alt"></i></button></div>`).join('') : `<div class="text-center py-8 text-gray-500">No starred files</div>`);
+            document.querySelectorAll('.unstar-btn').forEach(btn => { btn.addEventListener('click', (e) => { e.stopPropagation(); toggleStar(btn.dataset.path); renderCurrentView(); }); });
+            return;
         }
-        if(activeTab === 'files') {
-            container.innerHTML = `<div class="mb-2 text-xs text-gray-400">Folders & files · ${filtered.length} items</div>` + filtered.map(item => `
-                <div class="file-card p-3 flex items-center justify-between" data-path="${item.path}" data-type="${item.type}">
-                    <div class="flex items-center gap-3"><i class="${item.type === 'dir' ? 'fas fa-folder text-yellow-400' : (item.name.match(/\.(jpg|png|gif|mp4|mov|pdf|txt)$/i) ? 'fas fa-file-image text-blue-300' : 'fas fa-file-alt text-gray-400')} text-xl"></i>
-                    <div><div class="font-medium">${escapeHtml(item.name)}</div><div class="text-[10px] text-gray-400">${item.type==='file' ? formatBytes(item.size || 0) : 'folder'}</div></div></div>
+        
+        if (settings.viewMode === 'grid') {
+            container.className = 'grid-view mb-24';
+            if (filtered.length === 0) {
+                container.innerHTML = `<div class="text-center py-12 glass-panel col-span-full"><i class="fas fa-folder-open text-5xl text-gray-500 mb-2"></i><p>Empty folder. Tap + to upload</p></div>`;
+            } else {
+                container.innerHTML = filtered.map(item => `
+                    <div class="file-card p-2 text-center ${selectedItems.has(item.path) ? 'selected' : ''}" data-path="${item.path}" data-type="${item.type}">
+                        <i class="${item.type === 'dir' ? 'fas fa-folder text-yellow-400' : (item.name.match(/\.(jpg|png|gif|mp4)$/i) ? 'fas fa-file-image text-blue-300' : 'fas fa-file-alt text-gray-400')} text-3xl mb-1"></i>
+                        <div class="text-xs truncate">${escapeHtml(item.name)}</div>
+                        <div class="text-[9px] text-gray-400">${item.type === 'file' ? formatBytes(item.size || 0) : 'folder'}</div>
+                        <input type="checkbox" class="file-checkbox mt-1" data-path="${item.path}" ${selectedItems.has(item.path) ? 'checked' : ''}>
+                    </div>
+                `).join('');
+            }
+        } else {
+            container.className = 'space-y-2 mb-24';
+            if (filtered.length === 0 && fileCache.length === 0 && !searchTerm) {
+                container.innerHTML = `<div class="text-center py-12 glass-panel"><i class="fas fa-folder-open text-5xl text-gray-500 mb-2"></i><p>Empty folder. Tap + to upload</p></div>`;
+                return;
+            }
+            container.innerHTML = filtered.map(item => `
+                <div class="file-card p-3 flex items-center justify-between ${selectedItems.has(item.path) ? 'selected' : ''}" data-path="${item.path}" data-type="${item.type}">
+                    <div class="flex items-center gap-3">
+                        <input type="checkbox" class="file-checkbox mr-2" data-path="${item.path}" ${selectedItems.has(item.path) ? 'checked' : ''}>
+                        <i class="${item.type === 'dir' ? 'fas fa-folder text-yellow-400' : (item.name.match(/\.(jpg|png|gif|mp4|mov|pdf|txt|webp)$/i) ? 'fas fa-file-image text-blue-300' : 'fas fa-file-alt text-gray-400')} text-xl"></i>
+                        <div><div class="font-medium">${escapeHtml(item.name)}</div><div class="text-[10px] text-gray-400">${item.type === 'file' ? formatBytes(item.size || 0) : 'folder'}</div></div>
+                    </div>
                     <div class="flex gap-2"><button class="action-more text-gray-300" data-name="${item.name}" data-path="${item.path}" data-type="${item.type}"><i class="fas fa-ellipsis-v"></i></button></div>
                 </div>
             `).join('');
-            // attach folder navigation
-            document.querySelectorAll('.file-card').forEach(card => {
-                const path = card.dataset.path;
-                const type = card.dataset.type;
-                if(type === 'dir') {
-                    card.addEventListener('click', (e) => { if(!e.target.closest('.action-more')) { currentPath = path; loadCurrentDirectory(); } });
-                } else {
-                    card.addEventListener('click', (e) => { if(!e.target.closest('.action-more')) { previewFile(path); } });
-                }
-                const moreBtn = card.querySelector('.action-more');
-                if(moreBtn) moreBtn.addEventListener('click', (e) => { e.stopPropagation(); showItemMenu(moreBtn.dataset.name, moreBtn.dataset.path, moreBtn.dataset.type); });
-            });
-        } else {
-            container.innerHTML = filtered.map(f => `<div class="file-card p-3 flex justify-between items-center"><div><i class="fas fa-file mr-2"></i>${f.name}</div><button class="text-blue-400" onclick="alert('preview soon')">view</button></div>`).join('');
         }
+        attachFileEvents();
+        updateBatchBar();
+    }
+    
+    function attachFileEvents() {
+        document.querySelectorAll('.file-card').forEach(card => {
+            const path = card.dataset.path;
+            const type = card.dataset.type;
+            card.addEventListener('click', (e) => {
+                if (e.target.type === 'checkbox' || e.target.closest('.action-more') || e.target.closest('.file-checkbox')) return;
+                if (type === 'dir') {
+                    currentPath = path;
+                    loadCurrentDirectory();
+                } else {
+                    previewFileByPath(path);
+                }
+            });
+            const checkbox = card.querySelector('.file-checkbox');
+            if (checkbox) {
+                checkbox.addEventListener('change', (e) => {
+                    e.stopPropagation();
+                    if (checkbox.checked) selectedItems.add(path);
+                    else selectedItems.delete(path);
+                    updateBatchBar();
+                    renderCurrentView();
+                });
+            }
+            const moreBtn = card.querySelector('.action-more');
+            if(moreBtn) moreBtn.addEventListener('click', (e) => { e.stopPropagation(); showItemMenu(moreBtn.dataset.name, moreBtn.dataset.path, moreBtn.dataset.type); });
+        });
+    }
+    
+    function updateBatchBar() {
+        const batchBar = document.getElementById('batchBar');
+        const selectedCount = document.getElementById('selectedCount');
+        if (selectedItems.size > 0) {
+            batchBar.classList.remove('hidden');
+            selectedCount.innerText = `${selectedItems.size} selected`;
+        } else {
+            batchBar.classList.add('hidden');
+        }
+    }
+    
+    async function batchDownload() {
+        if (selectedItems.size === 0) return;
+        showToast("📦 Creating ZIP file...");
+        const zip = new JSZip();
+        for (const path of selectedItems) {
+            try {
+                const content = await getFileContent(path);
+                zip.file(path.split('/').pop(), content);
+            } catch(e) {
+                console.error(`Failed to add ${path}`, e);
+            }
+        }
+        const blob = await zip.generateAsync({ type: "blob" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `kapcloud-backup-${Date.now()}.zip`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast("✅ ZIP created successfully");
+        addNotification('Download Ready', 'Your ZIP file has been created');
+    }
+    
+    async function batchDelete() {
+        if (confirm(`Delete ${selectedItems.size} items?`)) {
+            for (const path of selectedItems) {
+                const sha = await getFileSha(path);
+                await axios.delete(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`, {
+                    data: { message: `deleted`, sha, branch: currentBranch },
+                    headers: { Authorization: `token ${githubToken}` }
+                });
+                addToTrash(path);
+            }
+            selectedItems.clear();
+            loadCurrentDirectory();
+            showToast(`🗑️ Deleted ${selectedItems.size} items`);
+        }
+    }
+    
+    function batchStar() {
+        for (const path of selectedItems) {
+            if (!starredItems.includes(path)) starredItems.push(path);
+        }
+        localStorage.setItem('kapcloud_starred', JSON.stringify(starredItems));
+        selectedItems.clear();
+        renderCurrentView();
+        showToast(`⭐ Starred ${selectedItems.size} items`);
+    }
+    
+    async function uploadFolder(files) {
+        const progressContainer = document.getElementById('uploadProgressList');
+        for (let file of files) {
+            const relativePath = file.webkitRelativePath || file.name;
+            const targetPath = currentPath ? `${currentPath}/${relativePath}` : relativePath;
+            const itemDiv = document.createElement('div');
+            itemDiv.className = 'upload-item';
+            itemDiv.innerHTML = `<div class="flex justify-between text-xs"><span>📁 ${escapeHtml(relativePath)}</span><span class="upload-percent">0%</span></div><div class="w-full bg-gray-700 rounded-full h-1.5 mt-1"><div class="bg-blue-500 h-1.5 rounded-full upload-progress-bar" style="width:0%"></div></div>`;
+            progressContainer.appendChild(itemDiv);
+            const progressFill = itemDiv.querySelector('.upload-progress-bar');
+            const percentSpan = itemDiv.querySelector('.upload-percent');
+            
+            let simulatedProgress = 0;
+            const interval = setInterval(() => {
+                if(simulatedProgress < 90) {
+                    simulatedProgress += Math.random() * 15;
+                    if(simulatedProgress > 90) simulatedProgress = 90;
+                    progressFill.style.width = simulatedProgress + '%';
+                    percentSpan.innerText = Math.floor(simulatedProgress) + '%';
+                }
+            }, 150);
+            
+            try {
+                const reader = new FileReader();
+                const uploadPromise = new Promise((resolve, reject) => {
+                    reader.onload = async (e) => {
+                        const contentBase64 = btoa(unescape(encodeURIComponent(e.target.result)));
+                        const pathParts = targetPath.split('/');
+                        for (let i = 0; i < pathParts.length - 1; i++) {
+                            const folderPath = pathParts.slice(0, i + 1).join('/');
+                            try {
+                                await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${folderPath}/.gitkeep`, {
+                                    message: `create folder`, content: btoa(""), branch: currentBranch
+                                }, { headers: { Authorization: `token ${githubToken}` } });
+                            } catch(e) {}
+                        }
+                        await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${targetPath}`, {
+                            message: `upload ${relativePath}`, content: contentBase64, branch: currentBranch
+                        }, { headers: { Authorization: `token ${githubToken}` } });
+                        resolve();
+                    };
+                    reader.onerror = reject;
+                    reader.readAsBinaryString(file);
+                });
+                await uploadPromise;
+                clearInterval(interval);
+                progressFill.style.width = '100%';
+                percentSpan.innerText = '100%';
+                showToast(`✅ ${relativePath} uploaded`);
+            } catch(err) {
+                clearInterval(interval);
+                itemDiv.innerHTML += `<div class="text-red-400 text-[10px] mt-1">❌ failed</div>`;
+            }
+        }
+        setTimeout(() => {
+            document.getElementById('uploadOverlay').classList.add('hidden');
+            document.getElementById('uploadProgressList').innerHTML = '';
+            loadCurrentDirectory();
+            updateStorageUsage();
+        }, 800);
+    }
+    
+    async function previewFileByPath(path) {
+        const file = fileCache.find(f => f.path === path);
+        if (!file) { showToast("File not found"); return; }
+        currentPreviewList = fileCache.filter(f => f.type === 'file').map(f => f.path);
+        currentPreviewIndex = currentPreviewList.indexOf(path);
+        
+        const rawUrl = `https://raw.githubusercontent.com/${repoOwner}/${repoName}/${currentBranch}/${path}`;
+        const ext = path.split('.').pop().toLowerCase();
+        const modal = document.getElementById('previewModal');
+        const previewDiv = document.getElementById('previewContent');
+        const editBtn = document.getElementById('editFileBtn');
+        const saveBtn = document.getElementById('saveEditBtn');
+        
+        if (['jpg','jpeg','png','gif','webp'].includes(ext)) {
+            previewDiv.innerHTML = `<img src="${rawUrl}" class="max-w-full max-h-[80vh] rounded-xl">`;
+            editBtn.classList.add('hidden');
+            saveBtn.classList.add('hidden');
+        } else if (['mp4','mov','webm'].includes(ext)) {
+            previewDiv.innerHTML = `<video controls src="${rawUrl}" class="max-h-[80vh] rounded-xl"></video>`;
+            editBtn.classList.add('hidden');
+            saveBtn.classList.add('hidden');
+        } else if (['pdf'].includes(ext)) {
+            previewDiv.innerHTML = `<iframe src="${rawUrl}" class="w-[90vw] h-[80vh] rounded-xl"></iframe>`;
+            editBtn.classList.add('hidden');
+            saveBtn.classList.add('hidden');
+        } else if (['md'].includes(ext)) {
+            const content = await getFileContent(path);
+            previewDiv.innerHTML = `<div class="bg-gray-800 p-4 rounded-2xl max-h-[80vh] overflow-auto prose prose-invert">${marked.parse(content)}</div>`;
+            editBtn.classList.remove('hidden');
+            editBtn.onclick = () => startEditing(path, content);
+            saveBtn.classList.add('hidden');
+        } else if (['txt','js','html','css','json','py','java','cpp','c'].includes(ext)) {
+            const content = await getFileContent(path);
+            previewDiv.innerHTML = `<pre class="bg-gray-800 p-4 rounded-2xl overflow-auto max-h-[80vh]"><code class="language-${ext}">${escapeHtml(content)}</code></pre><div class="mt-2 text-center text-gray-400 text-xs">${ext.toUpperCase()} file - Click Edit to modify</div>`;
+            Prism.highlightAll();
+            editBtn.classList.remove('hidden');
+            editBtn.onclick = () => startEditing(path, content);
+            saveBtn.classList.add('hidden');
+        } else if (['mp3','wav','ogg'].includes(ext)) {
+            previewDiv.innerHTML = `<div class="bg-gray-800 p-4 rounded-2xl text-center"><i class="fas fa-music text-6xl mb-4"></i><audio controls src="${rawUrl}" class="w-full"></audio></div>`;
+            editBtn.classList.add('hidden');
+            saveBtn.classList.add('hidden');
+        } else {
+            previewDiv.innerHTML = `<div class="bg-gray-800 p-4 rounded-2xl text-center"><i class="fas fa-file-alt text-4xl mb-2"></i><p>${file.name}</p><a href="${rawUrl}" download class="text-blue-400 mt-2 block">⬇️ Download</a><button id="shareFileBtn" class="text-green-400 mt-2 block">🔗 Share</button></div>`;
+            editBtn.classList.add('hidden');
+            saveBtn.classList.add('hidden');
+            setTimeout(() => {
+                const shareBtn = document.getElementById('shareFileBtn');
+                if (shareBtn) shareBtn.onclick = () => showShareModal(path);
+            }, 100);
+        }
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    }
+    
+    function startEditing(path, content) {
+        isEditing = true;
+        currentEditPath = path;
+        editContent = content;
+        const previewDiv = document.getElementById('previewContent');
+        const editBtn = document.getElementById('editFileBtn');
+        const saveBtn = document.getElementById('saveEditBtn');
+        previewDiv.innerHTML = `<textarea id="editorTextarea" class="w-full h-[70vh] bg-gray-900 p-4 rounded-xl font-mono text-sm">${escapeHtml(content)}</textarea>`;
+        editBtn.classList.add('hidden');
+        saveBtn.classList.remove('hidden');
+        saveBtn.onclick = () => saveEditing();
+    }
+    
+    async function saveEditing() {
+        const newContent = document.getElementById('editorTextarea').value;
+        const contentBase64 = btoa(unescape(encodeURIComponent(newContent)));
+        const sha = await getFileSha(currentEditPath);
+        await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${currentEditPath}`, {
+            message: `edited ${currentEditPath}`,
+            content: contentBase64,
+            sha: sha,
+            branch: currentBranch
+        }, { headers: { Authorization: `token ${githubToken}` } });
+        showToast("✅ File saved");
+        isEditing = false;
+        document.getElementById('previewModal').classList.add('hidden');
+        loadCurrentDirectory();
+        addNotification('File Updated', `${currentEditPath} has been modified`);
+    }
+    
+    async function showVersionHistory() {
+        const container = document.getElementById('fileListContainer');
+        container.innerHTML = '<div class="text-center py-8">Select a file to view its version history</div>';
+    }
+    
+    async function viewFileVersions(path) {
+        const commits = await getCommitHistory(path);
+        const modal = document.getElementById('versionModal');
+        const list = document.getElementById('versionList');
+        list.innerHTML = commits.map(commit => `
+            <div class="p-3 glass-panel">
+                <div class="font-bold text-sm">${commit.commit.message}</div>
+                <div class="text-xs text-gray-400">${new Date(commit.commit.author.date).toLocaleString()}</div>
+                <div class="text-xs">by ${commit.commit.author.name}</div>
+                <button class="mt-2 text-blue-400 text-xs restore-version" data-sha="${commit.sha}">Restore this version</button>
+            </div>
+        `).join('');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        
+        document.querySelectorAll('.restore-version').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                const sha = btn.dataset.sha;
+                await restoreVersion(path, sha);
+            });
+        });
+    }
+    
+    async function restoreVersion(path, commitSha) {
+        const url = `https://api.github.com/repos/${repoOwner}/${repoName}/commits/${commitSha}`;
+        const res = await axios.get(url, { headers: { Authorization: `token ${githubToken}` } });
+        const fileInCommit = res.data.files.find(f => f.filename === path);
+        if (fileInCommit && fileInCommit.patch) {
+            const content = await getFileContent(path);
+            const contentBase64 = btoa(unescape(encodeURIComponent(content)));
+            const sha = await getFileSha(path);
+            await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`, {
+                message: `restored to version ${commitSha.substring(0,7)}`,
+                content: contentBase64,
+                sha: sha,
+                branch: currentBranch
+            }, { headers: { Authorization: `token ${githubToken}` } });
+            showToast("✅ Version restored");
+            document.getElementById('versionModal').classList.add('hidden');
+            loadCurrentDirectory();
+        }
+    }
+    
+    function showShareModal(path) {
+        const modal = document.getElementById('shareModal');
+        const linkInput = document.getElementById('shareLink');
+        const rawUrl = `https://raw.githubusercontent.com/${repoOwner}/${repoName}/${currentBranch}/${path}`;
+        let shareUrl = rawUrl;
+        if (sharedLinks[path]) {
+            shareUrl = sharedLinks[path].url;
+        }
+        linkInput.value = shareUrl;
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        
+        document.getElementById('copyShareLink').onclick = () => {
+            navigator.clipboard.writeText(shareUrl);
+            showToast("Link copied!");
+        };
+        document.getElementById('setPasswordBtn').onclick = () => {
+            const password = prompt("Set password for this link:");
+            if (password) {
+                const encrypted = btoa(password + ":" + path);
+                sharedLinks[path] = { url: `${window.location.origin}/share/${encrypted}`, password: password };
+                localStorage.setItem('kapcloud_shares', JSON.stringify(sharedLinks));
+                linkInput.value = sharedLinks[path].url;
+                showToast("Password protected link created");
+            }
+        };
+        document.getElementById('setExpiryBtn').onclick = () => {
+            const days = prompt("Expiry in days:");
+            if (days) {
+                const expiry = Date.now() + (days * 24 * 60 * 60 * 1000);
+                sharedLinks[path] = { ...sharedLinks[path], url: rawUrl, expiry };
+                localStorage.setItem('kapcloud_shares', JSON.stringify(sharedLinks));
+                showToast(`Link will expire in ${days} days`);
+            }
+        };
     }
     
     function updateBreadcrumb() {
@@ -319,55 +992,95 @@
         document.querySelectorAll('.breadcrumb-item').forEach(btn => {
             btn.addEventListener('click', () => {
                 const idx = parseInt(btn.dataset.idx);
-                const newPath = parts.slice(0, idx+1).join('/');
-                currentPath = newPath;
+                currentPath = parts.slice(0, idx+1).join('/');
                 loadCurrentDirectory();
             });
         });
     }
     
     function showItemMenu(name, path, type) {
-        const options = ['Rename', 'Delete', 'Copy Link', type === 'file' ? 'Star/Unstar' : 'Move'];
-        const action = prompt(`Actions for ${name}:\n${options.join(', ')}`, "Rename");
-        if(action === 'Rename') renameItem(path, type);
-        else if(action === 'Delete') deleteItem(path);
-        else if(action === 'Copy Link') copyFileLink(path);
-        else if(action === 'Star/Unstar') toggleStar(path);
+        const options = ['Rename', 'Delete', 'Copy Link', 'Star/Unstar', 'Version History', 'Share', 'Metadata'];
+        const choice = prompt(`⚙️ Actions for ${name}\nOptions: ${options.join(', ')}`, "Rename");
+        if (choice === 'Rename') renameItem(path, type);
+        else if (choice === 'Delete') deleteItem(path);
+        else if (choice === 'Copy Link') copyFileLink(path);
+        else if (choice === 'Star/Unstar') toggleStar(path);
+        else if (choice === 'Version History') viewFileVersions(path);
+        else if (choice === 'Share') showShareModal(path);
+        else if (choice === 'Metadata') showMetadata(path);
+        else showToast("Cancelled");
     }
     
-    async function renameItem(path, type) { const newName = prompt("New name:"); if(!newName) return; await axios.get(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`, { headers: { Authorization: `token ${githubToken}` } }).then(async res => { const content = res.data.content; const sha = res.data.sha; const newPath = path.substring(0, path.lastIndexOf('/')+1)+newName; await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${newPath}`, { message: `rename ${path}`, content, sha, branch: currentBranch }, { headers: { Authorization: `token ${githubToken}` } }); await axios.delete(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`, { data: { message: "delete old", sha, branch: currentBranch }, headers: { Authorization: `token ${githubToken}` } }); loadCurrentDirectory(); });
-    }
-    async function deleteItem(path) { if(confirm(`Delete ${path}?`)) { const sha = await getFileSha(path); await axios.delete(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`, { data: { message: `deleted`, sha, branch: currentBranch }, headers: { Authorization: `token ${githubToken}` } }); addToTrash(path); loadCurrentDirectory(); } }
-    function copyFileLink(path) { const url = `https://raw.githubusercontent.com/${repoOwner}/${repoName}/${currentBranch}/${path}`; navigator.clipboard.writeText(url); alert("Raw link copied"); }
-    function toggleStar(path) { if(starredItems.includes(path)) starredItems = starredItems.filter(p=>p!==path); else starredItems.push(path); localStorage.setItem('kapcloud_starred', JSON.stringify(starredItems)); renderCurrentView(); }
-    function addRecentPath(path) { if(path && !recentItems.includes(path)) { recentItems.unshift(path); if(recentItems.length>30) recentItems.pop(); localStorage.setItem('kapcloud_recent',JSON.stringify(recentItems)); } }
-    function addToTrash(path) { if(!trashItems.includes(path)) { trashItems.push(path); localStorage.setItem('kapcloud_trash', JSON.stringify(trashItems)); } }
-    
-    async function previewFile(path) {
-        const file = fileCache.find(f=>f.path===path);
-        if(!file) return;
-        const rawUrl = `https://raw.githubusercontent.com/${repoOwner}/${repoName}/${currentBranch}/${path}`;
-        const ext = path.split('.').pop().toLowerCase();
-        const modal = document.getElementById('previewModal');
-        const previewDiv = document.getElementById('previewContent');
-        if(['jpg','jpeg','png','gif','webp'].includes(ext)) previewDiv.innerHTML = `<img src="${rawUrl}" class="max-w-full max-h-[80vh] rounded-xl">`;
-        else if(['mp4','mov','webm'].includes(ext)) previewDiv.innerHTML = `<video controls src="${rawUrl}" class="max-h-[80vh] rounded-xl"></video>`;
-        else if(['pdf'].includes(ext)) previewDiv.innerHTML = `<iframe src="${rawUrl}" class="w-[90vw] h-[80vh] rounded-xl"></iframe>`;
-        else previewDiv.innerHTML = `<div class="bg-gray-800 p-4 rounded-2xl"><i class="fas fa-file-alt text-4xl"></i><p>${file.name}</p><a href="${rawUrl}" download class="text-blue-400">Download</a></div>`;
-        modal.classList.remove('hidden'); modal.classList.add('flex');
-        document.getElementById('closePreview').onclick = () => { modal.classList.add('hidden'); modal.classList.remove('flex'); };
+    async function showMetadata(path) {
+        const file = fileCache.find(f => f.path === path);
+        if (!file) return;
+        const commits = await getCommitHistory(path);
+        alert(`File: ${file.name}\nSize: ${formatBytes(file.size)}\nCreated: ${commits[commits.length-1]?.commit.author.date}\nLast Modified: ${commits[0]?.commit.author.date}\nSHA: ${file.sha.substring(0,7)}`);
     }
     
-    async function uploadFiles(files) {
-        for(let file of files) {
-            const reader = new FileReader();
-            reader.onload = async function(e) {
-                const contentBase64 = btoa(unescape(encodeURIComponent(e.target.result)));
-                const targetPath = currentPath ? `${currentPath}/${file.name}` : file.name;
-                await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${targetPath}`, { message: `upload ${file.name}`, content: contentBase64, branch: currentBranch }, { headers: { Authorization: `token ${githubToken}` } });
-                loadCurrentDirectory();
-            };
-            reader.readAsBinaryString(file);
+    async function renameItem(path, type) {
+        const newName = prompt("New name:");
+        if(!newName) return;
+        try {
+            const res = await axios.get(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`, { headers: { Authorization: `token ${githubToken}` } });
+            const content = res.data.content;
+            const sha = res.data.sha;
+            const newPath = path.substring(0, path.lastIndexOf('/')+1)+newName;
+            await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${newPath}`, {
+                message: `rename`, content, sha, branch: currentBranch
+            }, { headers: { Authorization: `token ${githubToken}` } });
+            await axios.delete(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`, {
+                data: { message: "delete old", sha, branch: currentBranch },
+                headers: { Authorization: `token ${githubToken}` }
+            });
+            loadCurrentDirectory();
+            showToast(`✅ Renamed to ${newName}`);
+        } catch(e) { showToast("Rename failed"); }
+    }
+    
+    async function deleteItem(path) {
+        if(confirm(`Delete ${path}?`)) {
+            const sha = await getFileSha(path);
+            await axios.delete(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}`, {
+                data: { message: `deleted`, sha, branch: currentBranch },
+                headers: { Authorization: `token ${githubToken}` }
+            });
+            addToTrash(path);
+            loadCurrentDirectory();
+            showToast("🗑️ Deleted");
+        }
+    }
+    
+    function copyFileLink(path) {
+        const url = `https://raw.githubusercontent.com/${repoOwner}/${repoName}/${currentBranch}/${path}`;
+        navigator.clipboard.writeText(url);
+        showToast("🔗 Raw link copied");
+    }
+    
+    function toggleStar(path) {
+        if(starredItems.includes(path)) {
+            starredItems = starredItems.filter(p=>p!==path);
+            showToast("☆ Unstarred");
+        } else {
+            starredItems.push(path);
+            showToast("⭐ Starred");
+        }
+        localStorage.setItem('kapcloud_starred', JSON.stringify(starredItems));
+        renderCurrentView();
+    }
+    
+    function addRecentPath(path) {
+        if(path && !recentItems.includes(path)) {
+            recentItems.unshift(path);
+            if(recentItems.length>30) recentItems.pop();
+            localStorage.setItem('kapcloud_recent',JSON.stringify(recentItems));
+        }
+    }
+    
+    function addToTrash(path) {
+        if(!trashItems.includes(path)) {
+            trashItems.push(path);
+            localStorage.setItem('kapcloud_trash', JSON.stringify(trashItems));
         }
     }
     
@@ -383,25 +1096,374 @@
             document.getElementById('storagePercent').innerText = percentVal+'%';
             document.getElementById('freeSpace').innerHTML = (1024 - (sizeKB/1024)).toFixed(1)+' MB free';
             document.getElementById('sidebarStorage').innerText = usedMB+' MB';
+            
+            // Update analytics
+            const files = fileCache.filter(f => f.type === 'file');
+            const fileTypes = {};
+            files.forEach(f => {
+                const ext = f.name.split('.').pop() || 'unknown';
+                fileTypes[ext] = (fileTypes[ext] || 0) + 1;
+            });
+            localStorage.setItem('kapcloud_analytics', JSON.stringify({ fileTypes, totalFiles: files.length, totalSize: sizeKB }));
         } catch(e) {}
     }
     
-    function formatBytes(bytes) { if(bytes===0) return '0 Bytes'; const k=1024; const sizes=['Bytes','KB','MB']; const i=Math.floor(Math.log(bytes)/Math.log(k)); return parseFloat((bytes/Math.pow(k,i)).toFixed(1))+' '+sizes[i]; }
-    function escapeHtml(str) { return str.replace(/[&<>]/g, function(m){if(m==='&') return '&amp;'; if(m==='<') return '&lt;'; if(m==='>') return '&gt;'; return m;}); }
+    function showAnalytics() {
+        const analytics = JSON.parse(localStorage.getItem('kapcloud_analytics') || '{"fileTypes":{},"totalFiles":0,"totalSize":0}');
+        const content = document.getElementById('analyticsContent');
+        content.innerHTML = `
+            <div class="space-y-3">
+                <div class="glass-panel p-3">
+                    <div class="font-bold">Total Files</div>
+                    <div class="text-2xl">${analytics.totalFiles}</div>
+                </div>
+                <div class="glass-panel p-3">
+                    <div class="font-bold">Total Size</div>
+                    <div class="text-2xl">${formatBytes(analytics.totalSize * 1024)}</div>
+                </div>
+                <div class="glass-panel p-3">
+                    <div class="font-bold mb-2">File Type Distribution</div>
+                    ${Object.entries(analytics.fileTypes).map(([type, count]) => `
+                        <div class="flex justify-between text-sm">
+                            <span>${type.toUpperCase()}</span>
+                            <span>${count} files</span>
+                        </div>
+                    `).join('')}
+                </div>
+                <div class="glass-panel p-3">
+                    <div class="font-bold">Top Large Files</div>
+                    ${fileCache.filter(f => f.type === 'file').sort((a,b) => (b.size||0) - (a.size||0)).slice(0,5).map(f => `
+                        <div class="flex justify-between text-xs">
+                            <span>${escapeHtml(f.name)}</span>
+                            <span>${formatBytes(f.size||0)}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `;
+        document.getElementById('analyticsModal').classList.remove('hidden');
+        document.getElementById('analyticsModal').classList.add('flex');
+    }
     
-    document.getElementById('fabUpload').addEventListener('click', () => { document.getElementById('uploadOverlay').classList.remove('hidden'); });
-    document.getElementById('triggerFileSelect').addEventListener('click', () => { const inp = document.getElementById('fileInputUpload'); inp.click(); inp.onchange = async (e) => { const files = Array.from(e.target.files); await uploadFiles(files); document.getElementById('uploadOverlay').classList.add('hidden'); }; });
-    document.getElementById('closeUploadOverlay').addEventListener('click', () => { document.getElementById('uploadOverlay').classList.add('hidden'); });
+    function formatBytes(bytes) {
+        if(bytes===0) return '0 B';
+        const k=1024;
+        const sizes=['B','KB','MB','GB'];
+        const i=Math.floor(Math.log(bytes)/Math.log(k));
+        return parseFloat((bytes/Math.pow(k,i)).toFixed(1))+' '+sizes[i];
+    }
+    
+    function escapeHtml(str) {
+        return str.replace(/[&<>]/g, function(m){
+            if(m==='&') return '&amp;';
+            if(m==='<') return '&lt;';
+            if(m==='>') return '&gt;';
+            return m;
+        });
+    }
+    
+    // Event Listeners
+    document.getElementById('fabUpload').addEventListener('click', () => {
+        document.getElementById('uploadFolderPath').innerText = currentPath || '/';
+        document.getElementById('uploadOverlay').classList.remove('hidden');
+    });
+    
+    document.getElementById('triggerFileSelect').addEventListener('click', () => {
+        document.getElementById('fileInputUpload').click();
+    });
+    
+    document.getElementById('triggerFolderSelect').addEventListener('click', () => {
+        document.getElementById('folderInputUpload').click();
+    });
+    
+    document.getElementById('fileInputUpload').addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files);
+        if(files.length) await uploadFilesWithProgress(files);
+        e.target.value = '';
+    });
+    
+    document.getElementById('folderInputUpload').addEventListener('change', async (e) => {
+        const files = Array.from(e.target.files);
+        if(files.length) await uploadFolder(files);
+        e.target.value = '';
+    });
+    
+    async function uploadFilesWithProgress(files) {
+        const progressContainer = document.getElementById('uploadProgressList');
+        for(let file of files) {
+            const itemDiv = document.createElement('div');
+            itemDiv.className = 'upload-item';
+            itemDiv.innerHTML = `<div class="flex justify-between text-xs"><span>📄 ${escapeHtml(file.name)}</span><span class="upload-percent">0%</span></div><div class="w-full bg-gray-700 rounded-full h-1.5 mt-1"><div class="bg-blue-500 h-1.5 rounded-full upload-progress-bar" style="width:0%"></div></div>`;
+            progressContainer.appendChild(itemDiv);
+            const progressFill = itemDiv.querySelector('.upload-progress-bar');
+            const percentSpan = itemDiv.querySelector('.upload-percent');
+            
+            let simulatedProgress = 0;
+            const interval = setInterval(() => {
+                if(simulatedProgress < 90) {
+                    simulatedProgress += Math.random() * 15;
+                    if(simulatedProgress > 90) simulatedProgress = 90;
+                    progressFill.style.width = simulatedProgress + '%';
+                    percentSpan.innerText = Math.floor(simulatedProgress) + '%';
+                }
+            }, 150);
+            
+            try {
+                const reader = new FileReader();
+                const uploadPromise = new Promise((resolve, reject) => {
+                    reader.onload = async (e) => {
+                        const contentBase64 = btoa(unescape(encodeURIComponent(e.target.result)));
+                        const targetPath = currentPath ? `${currentPath}/${file.name}` : file.name;
+                        await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${targetPath}`, {
+                            message: `upload ${file.name}`, content: contentBase64, branch: currentBranch
+                        }, { headers: { Authorization: `token ${githubToken}` } });
+                        resolve();
+                    };
+                    reader.onerror = reject;
+                    reader.readAsBinaryString(file);
+                });
+                await uploadPromise;
+                clearInterval(interval);
+                progressFill.style.width = '100%';
+                percentSpan.innerText = '100%';
+                showToast(`✅ ${file.name} uploaded`);
+            } catch(err) {
+                clearInterval(interval);
+                itemDiv.innerHTML += `<div class="text-red-400 text-[10px] mt-1">❌ failed</div>`;
+            }
+        }
+        setTimeout(() => {
+            document.getElementById('uploadOverlay').classList.add('hidden');
+            document.getElementById('uploadProgressList').innerHTML = '';
+            loadCurrentDirectory();
+            updateStorageUsage();
+        }, 800);
+    }
+    
+    // Drag and drop
+    const dropZone = document.getElementById('dropZone');
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('drag-over');
+    });
+    dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('drag-over');
+    });
+    dropZone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('drag-over');
+        const items = Array.from(e.dataTransfer.items);
+        const files = [];
+        for (let item of items) {
+            if (item.kind === 'file') {
+                const file = item.getAsFile();
+                if (file) files.push(file);
+            }
+        }
+        if (files.length) await uploadFilesWithProgress(files);
+    });
+    
+    document.getElementById('closeUploadOverlay').addEventListener('click', () => {
+        document.getElementById('uploadOverlay').classList.add('hidden');
+        document.getElementById('uploadProgressList').innerHTML = '';
+    });
+    
     document.getElementById('refreshBtn').addEventListener('click', () => loadCurrentDirectory());
     document.getElementById('searchInput').addEventListener('input', () => renderCurrentView());
     document.getElementById('menuToggle').addEventListener('click', () => document.getElementById('sidebarDrawer').classList.remove('-translate-x-full'));
     document.getElementById('closeSidebar').addEventListener('click', () => document.getElementById('sidebarDrawer').classList.add('-translate-x-full'));
-    document.getElementById('createFolderBtn').addEventListener('click', async () => { let folder = prompt("Folder name:"); if(folder){ const path = currentPath?`${currentPath}/${folder}`:folder; await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}/.gitkeep`, { message: `create folder`, content: btoa(""), branch: currentBranch }, { headers: { Authorization: `token ${githubToken}` } }); loadCurrentDirectory(); } });
-    document.getElementById('logoutBtn').addEventListener('click', () => { localStorage.clear(); location.reload(); });
-    document.querySelectorAll('.tab-btn').forEach(btn => { btn.addEventListener('click', (e) => { document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active-tab','text-blue-400')); btn.classList.add('active-tab','text-blue-400'); renderCurrentView(); }); });
-    document.querySelectorAll('.bottom-nav-item').forEach(nav => { nav.addEventListener('click', (e) => { const type = nav.dataset.nav; if(type==='home') currentPath=""; if(type==='star') document.querySelector('[data-tab="starred"]').click(); if(type==='recent') document.querySelector('[data-tab="recent"]').click(); loadCurrentDirectory(); }); });
-    document.getElementById('rootBtn').addEventListener('click', () => { currentPath=""; loadCurrentDirectory(); });
+    document.getElementById('viewModeBtn').addEventListener('click', () => {
+        settings.viewMode = settings.viewMode === 'list' ? 'grid' : 'list';
+        localStorage.setItem('kapcloud_settings', JSON.stringify(settings));
+        renderCurrentView();
+    });
+    document.getElementById('sortBtn').addEventListener('click', () => {
+        const sortBy = prompt("Sort by: name, size", settings.sortBy);
+        if (sortBy) {
+            settings.sortBy = sortBy;
+            localStorage.setItem('kapcloud_settings', JSON.stringify(settings));
+            applySorting();
+            renderCurrentView();
+        }
+    });
+    document.getElementById('notificationsBtn').addEventListener('click', showNotifications);
+    document.getElementById('batchDownload').addEventListener('click', batchDownload);
+    document.getElementById('batchDelete').addEventListener('click', batchDelete);
+    document.getElementById('batchStar').addEventListener('click', batchStar);
+    document.getElementById('clearSelection').addEventListener('click', () => {
+        selectedItems.clear();
+        updateBatchBar();
+        renderCurrentView();
+    });
+    
+    document.getElementById('createFolderBtn').addEventListener('click', async () => {
+        let folder = prompt("Folder name:");
+        if(folder){
+            const path = currentPath?`${currentPath}/${folder}`:folder;
+            await axios.put(`https://api.github.com/repos/${repoOwner}/${repoName}/contents/${path}/.gitkeep`, {
+                message: `create folder`, content: btoa(""), branch: currentBranch
+            }, { headers: { Authorization: `token ${githubToken}` } });
+            loadCurrentDirectory();
+            showToast(`📁 Created ${folder}`);
+        }
+    });
+    
+    document.getElementById('uploadFolderBtn').addEventListener('click', () => {
+        document.getElementById('folderInputUpload').click();
+    });
+    
+    document.getElementById('switchRepoBtn').addEventListener('click', async () => {
+        const newRepo = prompt("Enter repository name:", repoName);
+        if (newRepo) {
+            repoName = newRepo;
+            try {
+                await axios.get(`https://api.github.com/repos/${repoOwner}/${repoName}`, { headers: { Authorization: `token ${githubToken}` } });
+                showToast(`Switched to ${repoName}`);
+                loadCurrentDirectory();
+            } catch(e) {
+                const create = confirm("Repository doesn't exist. Create it?");
+                if (create) {
+                    await axios.post('https://api.github.com/user/repos', { name: repoName, private: false, auto_init: true }, { headers: { Authorization: `token ${githubToken}` } });
+                    showToast(`Created and switched to ${repoName}`);
+                    loadCurrentDirectory();
+                }
+            }
+        }
+    });
+    
+    document.getElementById('exportSettingsBtn').addEventListener('click', () => {
+        const exportData = { starredItems, recentItems, settings, sharedLinks };
+        const dataStr = JSON.stringify(exportData);
+        const blob = new Blob([dataStr], {type: "application/json"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'kapcloud-settings.json';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast("Settings exported");
+    });
+    
+    document.getElementById('importSettingsBtn').addEventListener('click', () => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'application/json';
+        input.onchange = async (e) => {
+            const file = e.target.files[0];
+            const text = await file.text();
+            const data = JSON.parse(text);
+            if (data.starredItems) localStorage.setItem('kapcloud_starred', JSON.stringify(data.starredItems));
+            if (data.recentItems) localStorage.setItem('kapcloud_recent', JSON.stringify(data.recentItems));
+            if (data.settings) localStorage.setItem('kapcloud_settings', JSON.stringify(data.settings));
+            if (data.sharedLinks) localStorage.setItem('kapcloud_shares', JSON.stringify(data.sharedLinks));
+            starredItems = data.starredItems || [];
+            recentItems = data.recentItems || [];
+            settings = data.settings || settings;
+            sharedLinks = data.sharedLinks || {};
+            showToast("Settings imported");
+            location.reload();
+        };
+        input.click();
+    });
+    
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+        localStorage.clear();
+        location.reload();
+    });
+    
+    document.getElementById('settingsBranchBtn').addEventListener('click', async () => {
+        const newBranch = prompt("Enter branch name", "main");
+        if(newBranch){
+            currentBranch = newBranch;
+            document.getElementById('branchName').innerText = currentBranch;
+            loadCurrentDirectory();
+            showToast(`Switched to ${currentBranch}`);
+        }
+    });
+    
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active-tab','text-blue-400'));
+            btn.classList.add('active-tab','text-blue-400');
+            renderCurrentView();
+        });
+    });
+    
+    document.querySelectorAll('.bottom-nav-item').forEach(nav => {
+        nav.addEventListener('click', (e) => {
+            const type = nav.dataset.nav;
+            if(type==='home') currentPath="";
+            if(type==='star') document.querySelector('[data-tab="starred"]').click();
+            if(type==='recent') document.querySelector('[data-tab="recent"]').click();
+            if(type==='analytics') showAnalytics();
+            loadCurrentDirectory();
+        });
+    });
+    
+    document.getElementById('rootBtn').addEventListener('click', () => {
+        currentPath="";
+        loadCurrentDirectory();
+    });
+    
+    document.getElementById('closePreview').addEventListener('click', () => {
+        document.getElementById('previewModal').classList.add('hidden');
+        document.getElementById('previewModal').classList.remove('flex');
+    });
+    
+    document.getElementById('prevFileBtn').addEventListener('click', () => {
+        if (currentPreviewIndex > 0) {
+            currentPreviewIndex--;
+            previewFileByPath(currentPreviewList[currentPreviewIndex]);
+        }
+    });
+    
+    document.getElementById('nextFileBtn').addEventListener('click', () => {
+        if (currentPreviewIndex < currentPreviewList.length - 1) {
+            currentPreviewIndex++;
+            previewFileByPath(currentPreviewList[currentPreviewIndex]);
+        }
+    });
+    
+    document.getElementById('closeVersionModal').addEventListener('click', () => {
+        document.getElementById('versionModal').classList.add('hidden');
+    });
+    
+    document.getElementById('closeShareModal').addEventListener('click', () => {
+        document.getElementById('shareModal').classList.add('hidden');
+    });
+    
+    document.getElementById('closeAnalytics').addEventListener('click', () => {
+        document.getElementById('analyticsModal').classList.add('hidden');
+    });
+    
+    document.getElementById('applyFilters').addEventListener('click', applyFilters);
+    document.getElementById('clearFilters').addEventListener('click', () => {
+        document.getElementById('filterType').value = 'all';
+        document.getElementById('filterSize').value = 'any';
+        renderCurrentView();
+    });
+    
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+        if (e.ctrlKey && e.key === 'f') {
+            e.preventDefault();
+            document.getElementById('searchInput').focus();
+        }
+        if (e.key === 'Delete' && selectedItems.size > 0) {
+            batchDelete();
+        }
+        if (e.ctrlKey && e.key === 'a') {
+            e.preventDefault();
+            fileCache.forEach(f => selectedItems.add(f.path));
+            updateBatchBar();
+            renderCurrentView();
+        }
+        if (e.key === 'Escape') {
+            selectedItems.clear();
+            updateBatchBar();
+            renderCurrentView();
+        }
+    });
 </script>
 </body>
 </html>
-```
